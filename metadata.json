@@ -1,0 +1,6 @@
+{
+  "name": "STRATOS RADIO",
+  "description": "Global AI music broadcasting network featuring 46 genre and specialty radio channels, real-time audio visualization, artist and producer portals, rights management, AI programming engine, and administrative control center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
