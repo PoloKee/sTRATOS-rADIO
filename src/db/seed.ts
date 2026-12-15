@@ -1,13 +1,25 @@
 import { db } from './index.ts';
 import {
   artists,
+  assistantKnowledge,
   awardsNominees,
+  broadcastSchedules,
   communityPosts,
+  frontpageUploads,
+  legalDocuments,
   playlists,
   producers,
+  promotionalItems,
+  royaltySplits,
+  siteSettings,
+  stationFieldRegistry,
+  stationTemplates,
   stations,
+  trackComments,
   tracks,
 } from './schema.ts';
+import { LEGAL_DOCUMENT_SEEDS } from './legalSeeds.ts';
+import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults.ts';
 import { sql } from 'drizzle-orm';
 
 const ASSETS = {
@@ -21,11 +33,11 @@ const ASSETS = {
 
 const STATION_SEEDS = [
   // 30 Main Music Channels
-  { slug: 'ai-top-40', name: 'AI Top 40', category: 'main', genre: 'Pop / Charts', mood: 'Uplifting', energy: 'High Energy', era: '2026 Current', instrumentation: 'Vocal Synth & Modern Percussion', language: 'Global / English', region: 'Global', accentColor: '#3B82F6', artworkUrl: ASSETS.electronic, description: 'Global flagship countdown of the most-played AI-assisted pop, crossover, and charting singles across 140 countries.', programmingMode: 'Trending Music', bpmBase: 122, musicalKey: 'Fm', synthPreset: 'pop', featured: true, trending: true, listenersCount: 18420, totalPlays: 2418900 },
+  { slug: 'ai-top-40', name: 'AI Top 40', category: 'main', genre: 'Pop / Charts', mood: 'Uplifting', energy: 'HIGH ENERGY', era: '2026 Current', instrumentation: 'Vocal Synth & Modern Percussion', language: 'Global / English', region: 'Global', accentColor: '#FACC15', bgColor: '#2B2105', listenButtonLabel: 'Listen Live', listenButtonColor: '#FACC15', tagline: 'High Energy Global Countdown · 24/7 Live', artworkUrl: ASSETS.electronic, description: 'Global flagship countdown of the most-played AI-assisted pop, crossover, and charting singles across 140 countries.', programmingMode: 'Trending Music', bpmBase: 122, musicalKey: 'Fm', synthPreset: 'pop', featured: true, trending: true, listenersCount: 18420, totalPlays: 2418900 },
   { slug: 'ai-pop-radio', name: 'AI Pop Radio', category: 'main', genre: 'Pop', mood: 'Radiant', energy: 'High Energy', era: '2026 Current', instrumentation: 'Polished Vocal Synthesis', language: 'English', region: 'North America', accentColor: '#EC4899', artworkUrl: null, description: 'Hook-forward futuristic pop, hyper-melodic anthems, and breakout vocalists shaping modern AI radio.', programmingMode: 'Continuous Rotation', bpmBase: 118, musicalKey: 'C', synthPreset: 'pop', featured: false, trending: true, listenersCount: 11290, totalPlays: 1482000 },
   { slug: 'ai-hip-hop-radio', name: 'AI Hip-Hop Radio', category: 'main', genre: 'Hip-Hop', mood: 'Confident', energy: 'High Energy', era: '2026 Current', instrumentation: '808 Bass & Boom-Bap Drums', language: 'English', region: 'North America', accentColor: '#2563EB', artworkUrl: ASSETS.hiphop, description: 'Heavy-hitting AI hip-hop, lyrical showcases, and next-wave beatmakers broadcasting commercial-grade bars 24/7.', programmingMode: 'Curated Programming', bpmBase: 92, musicalKey: 'Cm', synthPreset: 'hiphop', featured: true, trending: true, listenersCount: 16840, totalPlays: 2104500 },
   { slug: 'ai-rnb-radio', name: 'AI R&B Radio', category: 'main', genre: 'R&B', mood: 'Velvet', energy: 'Mid-Tempo', era: '2026 Current', instrumentation: 'Warm Rhodes & Lush Harmonies', language: 'English', region: 'Global', accentColor: '#8B5CF6', artworkUrl: null, description: 'Silk-smooth alternative R&B, neo-soul vocal textures, and late-night melodic arrangements.', programmingMode: 'Continuous Rotation', bpmBase: 86, musicalKey: 'Ebm', synthPreset: 'lofi', featured: true, trending: false, listenersCount: 9640, totalPlays: 1194000 },
-  { slug: 'ai-rap-radio', name: 'AI Rap Radio', category: 'main', genre: 'Rap', mood: 'Focused', energy: 'High Energy', era: '2026 Current', instrumentation: 'Hard Drums & Brass Stabs', language: 'English', region: 'North America', accentColor: '#6366F1', artworkUrl: ASSETS.hiphop, description: 'Unfiltered lyricism, rapid-fire flows, and independent rap voices discovered on the STRATOS network.', programmingMode: 'Continuous Rotation', bpmBase: 96, musicalKey: 'Gm', synthPreset: 'hiphop', featured: false, trending: true, listenersCount: 8910, totalPlays: 984200 },
+  { slug: 'ai-rap-radio', name: 'AI Rap Radio', category: 'main', genre: 'Rap', mood: 'Focused', energy: 'High Energy', era: '2026 Current', instrumentation: 'Hard Drums & Brass Stabs', language: 'English', region: 'North America', accentColor: '#6366F1', artworkUrl: ASSETS.hiphop, description: 'Unfiltered lyricism, rapid-fire flows, and independent rap voices discovered on the Polo Energy AI Radio Platform.', programmingMode: 'Continuous Rotation', bpmBase: 96, musicalKey: 'Gm', synthPreset: 'hiphop', featured: false, trending: true, listenersCount: 8910, totalPlays: 984200 },
   { slug: 'ai-trap-radio', name: 'AI Trap Radio', category: 'main', genre: 'Trap', mood: 'Nocturnal', energy: 'Peak', era: '2026 Current', instrumentation: 'Sub-808 & Rolling Hi-Hats', language: 'English', region: 'North America', accentColor: '#7C3AED', artworkUrl: null, description: 'Sub-rattling trap instrumentals, dark synth bells, and Atlanta-to-Tokyo studio crossovers.', programmingMode: 'Trending Music', bpmBase: 140, musicalKey: 'F#m', synthPreset: 'hiphop', featured: false, trending: true, listenersCount: 10450, totalPlays: 1320100 },
   { slug: 'ai-drill-radio', name: 'AI Drill Radio', category: 'main', genre: 'Drill', mood: 'Intense', energy: 'Peak', era: '2026 Current', instrumentation: 'Sliding 808s & Dark Strings', language: 'English', region: 'Europe', accentColor: '#DC2626', artworkUrl: null, description: 'UK, NY, and global drill rhythms anchored by gliding sub-bass architecture and razor-sharp snares.', programmingMode: 'Continuous Rotation', bpmBase: 142, musicalKey: 'Dm', synthPreset: 'hiphop', featured: false, trending: false, listenersCount: 6420, totalPlays: 721900 },
   { slug: 'ai-electronic-radio', name: 'AI Electronic Radio', category: 'main', genre: 'Electronic', mood: 'Kinetic', energy: 'High Energy', era: 'Future Wave', instrumentation: 'Modular Synths & Digital Percussion', language: 'Instrumental / Global', region: 'Europe', accentColor: '#0EA5E9', artworkUrl: ASSETS.electronic, description: 'Cutting-edge modular synthesis, futuristic electronica, and spatial sound design curated for audiophiles.', programmingMode: 'Curated Programming', bpmBase: 126, musicalKey: 'Am', synthPreset: 'electronic', featured: true, trending: true, listenersCount: 15210, totalPlays: 1965400 },
@@ -53,7 +65,7 @@ const STATION_SEEDS = [
   { slug: 'ai-underground-radio', name: 'AI Underground Radio', category: 'main', genre: 'Underground', mood: 'Raw', energy: 'High Energy', era: 'Future Wave', instrumentation: 'Leftfield Bass & Club Breaks', language: 'Global', region: 'Europe', accentColor: '#E11D48', artworkUrl: null, description: 'Raw nocturnal club culture, jungle breaks, grime, and unsigned underground sound systems.', programmingMode: 'Curated Programming', bpmBase: 136, musicalKey: 'Gm', synthPreset: 'electronic', featured: false, trending: false, listenersCount: 5890, totalPlays: 681000 },
 
   // 16 Specialized Stations
-  { slug: 'new-artist-radio', name: 'New Artist Radio', category: 'specialty', genre: 'Multi-Genre', mood: 'Fresh', energy: 'Mid-Tempo', era: '2026 Current', instrumentation: 'Debut Submissions', language: 'Global', region: 'Global', accentColor: '#2563EB', artworkUrl: null, description: '100% dedicated to first-time verified artists approved onto the STRATOS global network.', programmingMode: 'New Releases', bpmBase: 114, musicalKey: 'Cm', synthPreset: 'pop', featured: true, trending: true, listenersCount: 10840, totalPlays: 1280000 },
+  { slug: 'new-artist-radio', name: 'New Artist Radio', category: 'specialty', genre: 'Multi-Genre', mood: 'Fresh', energy: 'Mid-Tempo', era: '2026 Current', instrumentation: 'Debut Submissions', language: 'Global', region: 'Global', accentColor: '#2563EB', artworkUrl: null, description: '100% dedicated to first-time verified artists approved onto the Polo Energy AI Radio Platform.', programmingMode: 'New Releases', bpmBase: 114, musicalKey: 'Cm', synthPreset: 'pop', featured: true, trending: true, listenersCount: 10840, totalPlays: 1280000 },
   { slug: 'independent-artist-radio', name: 'Independent Artist Radio', category: 'specialty', genre: 'Independent', mood: 'Authentic', energy: 'Mid-Tempo', era: '2026 Current', instrumentation: 'Self-Released Masters', language: 'Global', region: 'Global', accentColor: '#3B82F6', artworkUrl: null, description: 'Zero major-label gatekeepers—independent creators maintaining full ownership of their masters.', programmingMode: 'Continuous Rotation', bpmBase: 108, musicalKey: 'Am', synthPreset: 'rock', featured: false, trending: false, listenersCount: 7850, totalPlays: 892000 },
   { slug: 'producer-showcase', name: 'Producer Showcase', category: 'specialty', genre: 'Instrumentals / Beats', mood: 'Precision', energy: 'High Energy', era: '2026 Current', instrumentation: 'Studio Beats & Stems', language: 'Instrumental', region: 'Global', accentColor: '#8B5CF6', artworkUrl: ASSETS.producerConsole, description: 'Non-stop spotlight on top AI music producers, beat catalogues, and open collaboration instrumentals.', programmingMode: 'Producer Spotlight', bpmBase: 94, musicalKey: 'Fm', synthPreset: 'hiphop', featured: true, trending: true, listenersCount: 9410, totalPlays: 1145000 },
   { slug: 'underground-discovery', name: 'Underground Discovery', category: 'specialty', genre: 'Discovery', mood: 'Curious', energy: 'Mid-Tempo', era: 'Future Wave', instrumentation: 'Emerging Leftfield', language: 'Global', region: 'Global', accentColor: '#6366F1', artworkUrl: null, description: 'Algorithmic fairness meets human curation to surface under-10k-play hidden gems.', programmingMode: 'Curated Programming', bpmBase: 118, musicalKey: 'Dm', synthPreset: 'electronic', featured: false, trending: false, listenersCount: 5120, totalPlays: 590000 },
@@ -77,6 +89,7 @@ export async function ensureDatabaseSeeded() {
       .select({ count: sql<number>`count(*)::int` })
       .from(stations);
     if ((countRes[0]?.count ?? 0) > 0) {
+      await ensureExtendedTablesSeeded();
       return;
     }
 
@@ -94,7 +107,7 @@ export async function ensureDatabaseSeeded() {
           slug: 'kairo-vance',
           name: 'Kairo Vance',
           avatarUrl: ASSETS.artistPortrait,
-          bio: 'Berlin-born electronic composer and vocal architect blending analog modular racks with neural vocal harmonies. Named STRATOS Artist of the Week for his debut LP "Signal Horizon".',
+          bio: 'Berlin-born electronic composer and vocal architect blending analog modular racks with neural vocal harmonies. Featured in the Polo Energy 7-Day Global Rotation for his debut LP "Signal Horizon".',
           genres: 'Electronic, Melodic Techno, Ambient',
           region: 'Berlin, Germany',
           verified: true,
@@ -230,7 +243,7 @@ export async function ensureDatabaseSeeded() {
           slug: 'koda-808',
           name: 'KODA 808',
           avatarUrl: ASSETS.producerConsole,
-          bio: 'Executive beatmaker and sound architect with 42 STRATOS radio placements across Hip-Hop, Trap, and Drill stations.',
+          bio: 'Executive beatmaker and sound architect with 42 Polo Energy radio placements across Hip-Hop, Trap, and Drill stations.',
           specialties: 'Trap 808 Design, Dark Cinematic Rap, Drill Percussion',
           dawTools: 'Ableton Live 12 · Hardware Modular · Neural Stem Mastering',
           region: 'Atlanta, USA',
@@ -239,7 +252,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 128,
           radioPlacements: 42,
           openForCollab: true,
-          portfolioUrl: 'https://stratos.radio/producers/koda-808',
+          portfolioUrl: 'https://poloenergy.radio/producers/koda-808',
         },
         {
           slug: 'linnea-berg',
@@ -254,7 +267,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 94,
           radioPlacements: 36,
           openForCollab: true,
-          portfolioUrl: 'https://stratos.radio/producers/linnea-berg',
+          portfolioUrl: 'https://poloenergy.radio/producers/linnea-berg',
         },
         {
           slug: 'tunde-beats',
@@ -269,7 +282,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 112,
           radioPlacements: 29,
           openForCollab: true,
-          portfolioUrl: 'https://stratos.radio/producers/tunde-beats',
+          portfolioUrl: 'https://poloenergy.radio/producers/tunde-beats',
         },
         {
           slug: 'haru-tape',
@@ -284,7 +297,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 164,
           radioPlacements: 51,
           openForCollab: true,
-          portfolioUrl: 'https://stratos.radio/producers/haru-tape',
+          portfolioUrl: 'https://poloenergy.radio/producers/haru-tape',
         },
         {
           slug: 'marcus-velour',
@@ -299,7 +312,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 78,
           radioPlacements: 24,
           openForCollab: true,
-          portfolioUrl: 'https://stratos.radio/producers/marcus-velour',
+          portfolioUrl: 'https://poloenergy.radio/producers/marcus-velour',
         },
         {
           slug: 'daria-novak',
@@ -314,7 +327,7 @@ export async function ensureDatabaseSeeded() {
           beatsCount: 61,
           radioPlacements: 19,
           openForCollab: false,
-          portfolioUrl: 'https://stratos.radio/producers/daria-novak',
+          portfolioUrl: 'https://poloenergy.radio/producers/daria-novak',
         },
       ])
       .returning();
@@ -364,7 +377,7 @@ export async function ensureDatabaseSeeded() {
         bpm: 94,
         musicalKey: 'Cm',
         artworkUrl: ASSETS.hiphop,
-        description: 'Precision 808 cadence and brass architecture dominating the STRATOS Global Hip-Hop rotation.',
+        description: 'Precision 808 cadence and brass architecture dominating the Polo Energy Global Hip-Hop rotation.',
         isPremiere: true,
         isEditorPick: true,
         submissionStatus: 'broadcasting',
@@ -438,7 +451,7 @@ export async function ensureDatabaseSeeded() {
         bpm: 122,
         musicalKey: 'Fm',
         artworkUrl: ASSETS.electronic,
-        description: 'Shimmering pop anthem currently holding #1 on the STRATOS Global Top 100 Songs chart.',
+        description: 'Shimmering pop anthem currently holding #1 on the Polo Energy Global Top 100 Songs chart.',
         isEditorPick: true,
         submissionStatus: 'broadcasting',
         aiToolsUsed: 'AI Harmony Arranger + Live Synthesizer Tracking',
@@ -533,7 +546,7 @@ export async function ensureDatabaseSeeded() {
         bpm: 140,
         musicalKey: 'F#m',
         artworkUrl: ASSETS.producerConsole,
-        description: 'Open-collab trap instrumental available for verified vocalists on the STRATOS Producer Board.',
+        description: 'Open-collab trap instrumental available for verified vocalists on the Polo Energy Producer Board.',
         isInstrumental: true,
         isPromoted: true,
         submissionStatus: 'broadcasting',
@@ -668,7 +681,7 @@ export async function ensureDatabaseSeeded() {
     // Seed Curated Playlists
     await db.insert(playlists).values([
       {
-        name: 'STRATOS Global Flagship',
+        name: 'Polo Energy Global Flagship',
         description: 'Editorial showcase uniting top AI artists across Electronic, Hip-Hop, Afrobeats, and Pop.',
         trackIds: JSON.stringify(insertedTracks.slice(0, 6).map((t) => t.id)),
         isCurated: true,
@@ -714,9 +727,9 @@ export async function ensureDatabaseSeeded() {
     await db.insert(communityPosts).values([
       {
         postType: 'news',
-        title: 'STRATOS Expands Global Network to 46 Live Genre & Specialty Channels',
+        title: 'Polo Energy AI Radio Platform Expands to 46 Live Genre & Specialty Channels',
         body: 'Independent AI artists and studio producers across 140 countries now have direct submission routes into 30 core genre stations and 16 specialty discovery streams with transparent rotation auditing.',
-        authorName: 'STRATOS Editorial Desk',
+        authorName: 'Polo Energy Editorial Desk',
         genre: 'Network News',
         scheduledDate: '2026-11-26',
         mediaUrl: ASSETS.heroStudio,
@@ -725,7 +738,7 @@ export async function ensureDatabaseSeeded() {
       {
         postType: 'news',
         title: 'Inside Kairo Vance’s Modular + Neural Vocal Mastering Workflow',
-        body: 'This week’s Artist of the Week breaks down how he records acoustic studio takes first, trains private voice-cloning timbres strictly on his own performances, and mixes for broadcast loudness.',
+        body: 'Polo Energy’s featured artist breaks down how he records acoustic studio takes first, trains private voice-cloning timbres strictly on his own performances, and mixes for broadcast loudness.',
         authorName: 'Elena Vance · Senior Editor',
         genre: 'Artist Interview',
         scheduledDate: '2026-11-24',
@@ -735,7 +748,7 @@ export async function ensureDatabaseSeeded() {
       {
         postType: 'news',
         title: 'Transparent Rights Standard 2026: Sample & AI Tool Licensing Checklist',
-        body: 'Every submission on STRATOS Radio carries an immutable rights declaration covering master ownership, third-party sample clearance, vocal likeness consent, and commercial AI tool licenses.',
+        body: 'Every submission on Polo Energy AI Radio Platform carries an immutable rights declaration covering master ownership, third-party sample clearance, vocal likeness consent, and commercial AI tool licenses.',
         authorName: 'Rights & Compliance Team',
         genre: 'Music Technology',
         scheduledDate: '2026-11-20',
@@ -746,7 +759,7 @@ export async function ensureDatabaseSeeded() {
         postType: 'event',
         title: 'Global Listening Party: Signal Horizon Spatial Premiere',
         body: 'Join Kairo Vance and producer Daria Novak live in Broadcast Room A for a full album playback, stem breakdown, and listener Q&A.',
-        authorName: 'STRATOS Live Events',
+        authorName: 'Polo Energy Live Events',
         genre: 'Electronic',
         scheduledDate: '2026-12-02 · 20:00 UTC',
         mediaUrl: ASSETS.electronic,
@@ -824,7 +837,7 @@ export async function ensureDatabaseSeeded() {
       {
         postType: 'collab',
         title: 'Need Lyricist for Dark 140 BPM Cinematic Trap Beat Pack',
-        body: '3 beats ready in F#m and Cm. Must provide original vocal recording and sign STRATOS ownership authorization.',
+        body: '3 beats ready in F#m and Cm. Must provide original vocal recording and sign Polo Energy ownership authorization.',
         authorName: 'KODA 808',
         genre: 'Trap / Rap',
         scheduledDate: 'Open Collaboration',
@@ -840,8 +853,471 @@ export async function ensureDatabaseSeeded() {
         likesCount: 97,
       },
     ]);
+
+    await ensureExtendedTablesSeeded();
   } catch (error) {
-    console.error('Failed to seed STRATOS RADIO database:', error);
+    console.error('Failed to seed Polo Energy AI Radio Platform database:', error);
     throw error;
   }
 }
+
+async function ensureExtendedTablesSeeded() {
+  // 1. Upsert all 9 Polo Energy Legal Contracts & Platform Agreements so existing rows stay rebranded
+  await db
+    .insert(legalDocuments)
+    .values(LEGAL_DOCUMENT_SEEDS)
+    .onConflictDoUpdate({
+      target: legalDocuments.slug,
+      set: {
+        title: sql`excluded.title`,
+        category: sql`excluded.category`,
+        version: sql`excluded.version`,
+        appliesTo: sql`excluded.applies_to`,
+        summary: sql`excluded.summary`,
+        fullText: sql`excluded.full_text`,
+      },
+    });
+
+  // Migrate any legacy seeded STRATOS copy inside existing PostgreSQL records
+  await Promise.all([
+    db.execute(sql`UPDATE stations SET description = replace(description, 'STRATOS', 'Polo Energy') WHERE description LIKE '%STRATOS%'`),
+    db.execute(sql`UPDATE artists SET bio = replace(bio, 'STRATOS', 'Polo Energy') WHERE bio LIKE '%STRATOS%'`),
+    db.execute(sql`UPDATE producers SET bio = replace(bio, 'STRATOS', 'Polo Energy'), portfolio_url = replace(portfolio_url, 'stratos.radio', 'poloenergy.radio') WHERE bio LIKE '%STRATOS%' OR portfolio_url LIKE '%stratos.radio%'`),
+    db.execute(sql`UPDATE tracks SET description = replace(description, 'STRATOS', 'Polo Energy') WHERE description LIKE '%STRATOS%'`),
+    db.execute(sql`UPDATE playlists SET name = replace(name, 'STRATOS', 'Polo Energy') WHERE name LIKE '%STRATOS%'`),
+    db.execute(sql`UPDATE community_posts SET title = replace(title, 'STRATOS', 'Polo Energy AI Radio Platform'), body = replace(replace(body, 'STRATOS Radio', 'Polo Energy AI Radio Platform'), 'STRATOS', 'Polo Energy'), author_name = replace(author_name, 'STRATOS', 'Polo Energy') WHERE title LIKE '%STRATOS%' OR body LIKE '%STRATOS%' OR author_name LIKE '%STRATOS%'`),
+    db.execute(sql`UPDATE broadcast_schedules SET host_name = replace(host_name, 'STRATOS', 'Polo Energy') WHERE host_name LIKE '%STRATOS%'`),
+  ]).catch((err) => {
+    console.warn('Brand migration update skipped:', err);
+  });
+
+  const [scheduleCountRes, splitCountRes, commentCountRes] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(broadcastSchedules),
+    db.select({ count: sql<number>`count(*)::int` }).from(royaltySplits),
+    db.select({ count: sql<number>`count(*)::int` }).from(trackComments),
+  ]);
+
+  const existingStations = await db.select().from(stations).limit(60);
+  const existingTracks = await db.select().from(tracks).limit(30);
+  const stationBySlug = new Map(existingStations.map((s) => [s.slug, s.id]));
+
+  // 2. Seed Broadcast Schedules (Scheduled Shows & Takeovers)
+  if ((scheduleCountRes[0]?.count ?? 0) === 0 && existingStations.length > 0) {
+    const electronicId = stationBySlug.get('ai-electronic-radio') ?? existingStations[0].id;
+    const hiphopId = stationBySlug.get('ai-hip-hop-radio') ?? existingStations[0].id;
+    const lofiId = stationBySlug.get('ai-lofi-radio') ?? existingStations[0].id;
+    const premieresId = stationBySlug.get('ai-music-premieres') ?? existingStations[0].id;
+    const sampleTrackIds = existingTracks.slice(0, 4).map((t) => t.id);
+
+    await db.insert(broadcastSchedules).values([
+      {
+        stationId: electronicId,
+        title: 'Berlin Signal Horizon — Live Modular Takeover',
+        hostName: 'Kairo Vance',
+        blockType: 'radio_takeover',
+        scheduledStart: '2026-12-05T20:00:00Z',
+        scheduledEnd: '2026-12-05T22:00:00Z',
+        trackIds: JSON.stringify(sampleTrackIds),
+        policySummary: '60% Established / 40% Emerging Artists · Zero Back-to-Back Artist Repeats',
+      },
+      {
+        stationId: hiphopId,
+        title: 'Obsidian 808 Prime Rotation Block',
+        hostName: 'Nyx Solaris & KODA 808',
+        blockType: 'scheduled_show',
+        scheduledStart: '2026-12-06T01:00:00Z',
+        scheduledEnd: '2026-12-06T03:00:00Z',
+        trackIds: JSON.stringify(sampleTrackIds),
+        policySummary: 'Verified Indie Hip-Hop & Producer Showcase Spotlight',
+      },
+      {
+        stationId: lofiId,
+        title: 'Tokyo Midnight Reel-to-Reel Study Session',
+        hostName: 'Sora Takahashi',
+        blockType: 'ai_rotation',
+        scheduledStart: '2026-12-06T04:00:00Z',
+        scheduledEnd: '2026-12-06T07:00:00Z',
+        trackIds: JSON.stringify(sampleTrackIds),
+        policySummary: 'Smooth 75–86 BPM harmonic transitions for nocturnal focus',
+      },
+      {
+        stationId: premieresId,
+        title: 'Global Friday First-Play Premieres',
+        hostName: 'Polo Energy Programming Desk',
+        blockType: 'live_premiere',
+        scheduledStart: '2026-12-06T19:00:00Z',
+        scheduledEnd: '2026-12-06T21:00:00Z',
+        trackIds: JSON.stringify(sampleTrackIds),
+        policySummary: '100% First-Play Cleared Masters with Live Artist Commentary',
+      },
+    ]);
+  }
+
+  // 3. Seed Royalty Split Sheets for flagship tracks
+  if ((splitCountRes[0]?.count ?? 0) === 0 && existingTracks.length > 0) {
+    const splitRows = existingTracks.slice(0, 6).flatMap((tr) => {
+      if (tr.producerName) {
+        return [
+          {
+            trackId: tr.id,
+            collaboratorName: tr.artistName,
+            role: 'Primary Artist',
+            splitPercent: 60,
+            verified: true,
+          },
+          {
+            trackId: tr.id,
+            collaboratorName: tr.producerName,
+            role: 'Producer',
+            splitPercent: 40,
+            verified: true,
+          },
+        ];
+      }
+      return [
+        {
+          trackId: tr.id,
+          collaboratorName: tr.artistName,
+          role: 'Primary Artist',
+          splitPercent: 100,
+          verified: true,
+        },
+      ];
+    });
+    if (splitRows.length > 0) {
+      await db.insert(royaltySplits).values(splitRows);
+    }
+  }
+
+  // 4. Seed Listener Track Comments & Reviews
+  if ((commentCountRes[0]?.count ?? 0) === 0 && existingTracks.length > 0) {
+    const reviewSeeds = [
+      {
+        trackId: existingTracks[0].id,
+        userUid: 'seed-listener-1',
+        authorName: 'Devon Alvarez',
+        rating: 5,
+        body: 'The low-end translation on studio monitors is razor clean. Instant favorite on rotation.',
+      },
+      {
+        trackId: existingTracks[Math.min(1, existingTracks.length - 1)].id,
+        userUid: 'seed-listener-2',
+        authorName: 'Mina Park',
+        rating: 5,
+        body: 'Love seeing the full producer credits and AI synthesis disclosure transparently listed right on air.',
+      },
+      {
+        trackId: existingTracks[Math.min(2, existingTracks.length - 1)].id,
+        userUid: 'seed-listener-3',
+        authorName: 'Lucas Meyer',
+        rating: 4,
+        body: 'Seamless harmonic transition coming out of the previous track on the station stream.',
+      },
+    ];
+    await db.insert(trackComments).values(reviewSeeds);
+  }
+
+  // 5. Ensure AI Artist of the Month & Newly Emerged AI Artists flags are populated in SQL
+  const allArtistsList = await db.select().from(artists).limit(30);
+  if (allArtistsList.length > 0) {
+    const hasMonth = allArtistsList.some((a) => a.artistOfTheMonth);
+    if (!hasMonth) {
+      const monthPick =
+        allArtistsList.find((a) => a.name === 'Nyx Solaris') ||
+        allArtistsList.find((a) => a.featured) ||
+        allArtistsList[0];
+      if (monthPick) {
+        await db.execute(
+          sql`UPDATE artists SET artist_of_the_month = true WHERE id = ${monthPick.id}`,
+        );
+      }
+    }
+    const hasEmerged = allArtistsList.some((a) => a.isNewlyEmerged);
+    if (!hasEmerged) {
+      const emergedPicks = allArtistsList
+        .filter((a) => !a.artistOfTheWeek && a.name !== 'Nyx Solaris')
+        .slice(0, 4);
+      for (const artist of emergedPicks) {
+        await db.execute(
+          sql`UPDATE artists SET is_newly_emerged = true WHERE id = ${artist.id}`,
+        );
+      }
+    }
+  }
+
+  // 6. Seed Front-Page Music Uploads (Audio + Visual Picture / YouTube Showcase)
+  const fpCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(frontpageUploads);
+  if ((fpCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(frontpageUploads).values([
+      {
+        title: 'Signal Horizon (Front-Page Live Master)',
+        artistName: 'Kairo Vance',
+        genre: 'Electronic / Melodic Techno',
+        description:
+          'Recorded straight from the Polo Energy Mastering Broadcast Studio console with live analog-neural synthesis.',
+        audioUrl: null,
+        visualType: 'image',
+        coverImageUrl: ASSETS.heroStudio,
+        youtubeUrl: null,
+        youtubeVideoId: null,
+        bpm: 126,
+        submittedByEmail: 'POLO1ENERGY@GMAIL.COM',
+        playsCount: 1842,
+        featuredOnFrontPage: true,
+      },
+      {
+        title: 'Obsidian Crown (Visual Broadcast Edition)',
+        artistName: 'Nyx Solaris',
+        genre: 'Hip-Hop / Trap',
+        description:
+          'Official AI Artist of the Month visual feature blending heavy 808 architecture with studio cinema.',
+        audioUrl: null,
+        visualType: 'image',
+        coverImageUrl: ASSETS.hiphop,
+        youtubeUrl: null,
+        youtubeVideoId: null,
+        bpm: 140,
+        submittedByEmail: 'POLO1ENERGY@GMAIL.COM',
+        playsCount: 2410,
+        featuredOnFrontPage: true,
+      },
+    ]);
+  }
+
+  // 7. Seed Self-Taught Ollama AI Assistant Knowledge Base in PostgreSQL
+  const knowledgeCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(assistantKnowledge);
+  if ((knowledgeCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(assistantKnowledge).values([
+      {
+        topic: 'Platform Ownership & Copyright',
+        questionPattern: 'who owns polo energy copyright operator',
+        knowledgeText:
+          'Polo Energy Publishing Group is the sole owner and operator of the Polo Energy AI Radio Platform website, broadcast architecture, and digital properties. Artists retain 100% ownership of their own uploaded masters and publishing.',
+        source: 'seeded',
+        confidenceScore: 100,
+      },
+      {
+        topic: 'Gmail Form Routing',
+        questionPattern: 'gmail email form submissions polo1energy',
+        knowledgeText:
+          'Every form submitted on Polo Energy AI Radio Platform—including Artist Applications, Music Submissions, Front-Page Music Uploads, Producer Collaborations, Legal Notices, and HelpHub Support—is saved to the PostgreSQL SQL database and routed via the integrated Gmail feature directly to POLO1ENERGY@GMAIL.COM (with user confirmation).',
+        source: 'seeded',
+        confidenceScore: 100,
+      },
+      {
+        topic: 'Front Page Music Upload & Visual Box',
+        questionPattern: 'upload music front page picture youtube video box',
+        knowledgeText:
+          'On the Home front page, use the Upload & Play on Front Page console to upload an audio file (MP3, WAV, OGG, M4A) or paste a direct audio URL. In the Visual Box, either load a cover picture (JPG/PNG/WebP) or paste a YouTube video link to embed and showcase it immediately on the front page.',
+        source: 'seeded',
+        confidenceScore: 98,
+      },
+      {
+        topic: 'HelpHub Picture Guide',
+        questionPattern: 'helphub picture images studio graphics explain',
+        knowledgeText:
+          'The HelpHub tab explains every visual and picture across Polo Energy AI Radio Platform: the Hero Mastering Studio Console, Electronic Prism Station Art, Hip-Hop Monolith Art, Lo-Fi Nocturne Studio, Artist Spotlight Portrait, Producer Modular Console, Live Audio Visualizer Deck, and Front-Page Visual/YouTube Upload Box.',
+        source: 'seeded',
+        confidenceScore: 98,
+      },
+      {
+        topic: 'Server & SQL Database Setup',
+        questionPattern: 'server setup postgres sql database deploy',
+        knowledgeText:
+          'Polo Energy runs on Node.js + Express (server.ts) + React Vite + PostgreSQL via Drizzle ORM. Set SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME, and PORT=3000 in .env, run npx drizzle-kit push --config=src/db/drizzle.config.ts, run npm run build, and launch with npm start.',
+        source: 'seeded',
+        confidenceScore: 98,
+      },
+      {
+        topic: 'Playing Actual Artist Music',
+        questionPattern: 'actual artist music playing mp3 wav audio stream icecast',
+        knowledgeText:
+          'To play real artist audio instead of fallback synthesis: (1) Upload MP3/WAV/OGG files directly in the Front-Page Uploader or Artist Portal—files are stored in /uploads/ and streamed natively through HTMLAudioElement + Web Audio AnalyserNode; or (2) host masters on Cloudflare R2/S3/GCS with CORS enabled (Access-Control-Allow-Origin: *) or connect an Icecast2/HLS mountpoint URL as the track audioUrl.',
+        source: 'seeded',
+        confidenceScore: 98,
+      },
+      {
+        topic: 'Ollama Broadcasting Network Setup',
+        questionPattern: 'ollama qwen3.5 broadcasting network setup',
+        knowledgeText:
+          'To operate the AI Radio Broadcasting Network on Ollama: install Ollama from ollama.com, run "ollama pull qwen3.5", start "ollama serve" (port 11434), set OLLAMA_BASE_URL and OLLAMA_MODEL=qwen3.5 in your server secrets/env (or tunnel via Cloudflare Tunnel/Caddy for remote hosting). Ollama then powers 24/7 AI DJ rotation scheduling, track submission analysis, listener mood discovery, and this self-learning AI Assistant.',
+        source: 'seeded',
+        confidenceScore: 100,
+      },
+    ]);
+  }
+
+  // 8. Clean up legacy "Artist of the Week" copy in seeded artists/community_posts
+  await db.execute(
+    sql`UPDATE artists SET bio = REPLACE(bio, 'Artist of the Week', 'Polo Energy Spotlight') WHERE bio LIKE '%Artist of the Week%'`,
+  );
+  await db.execute(
+    sql`UPDATE community_posts SET body = REPLACE(body, 'Artist of the Week', 'Polo Energy Featured Artist') WHERE body LIKE '%Artist of the Week%'`,
+  );
+
+  // 9. Ensure flagship AI Top 40 has yellow High Energy highlight defaults on first migration
+  await db.execute(
+    sql`UPDATE stations SET accent_color = '#FACC15', bg_color = '#2B2105', listen_button_label = 'Listen Live', listen_button_color = '#FACC15', energy = 'HIGH ENERGY', tagline = COALESCE(tagline, 'High Energy Global Countdown · 24/7 Live') WHERE slug = 'ai-top-40' AND bg_color = '#0F1523'`,
+  );
+
+  // 10. Seed Global Site CMS Settings
+  const cmsCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(siteSettings);
+  if ((cmsCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(siteSettings).values({
+      settingKey: 'global_cms',
+      configJson: JSON.stringify(DEFAULT_SITE_CMS_CONFIG),
+      updatedByEmail: 'system@poloenergy.radio',
+    });
+  }
+
+  // 11. Seed Station Field Registry (all editable fields for every station template page)
+  const regCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(stationFieldRegistry);
+  if ((regCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(stationFieldRegistry).values([
+      { fieldKey: 'name', label: 'Station Title', fieldType: 'text', sectionGroup: 'core', isCore: true, showOnHomepage: true, displayOrder: 1, defaultValue: 'AI Top 40' },
+      { fieldKey: 'genre', label: 'Primary Genre', fieldType: 'text', sectionGroup: 'core', isCore: true, showOnHomepage: true, displayOrder: 2, defaultValue: 'Pop / Charts' },
+      { fieldKey: 'energy', label: 'Energy Tag (e.g. HIGH ENERGY)', fieldType: 'select', sectionGroup: 'core', optionsJson: JSON.stringify(['HIGH ENERGY', 'High Energy', 'Peak', 'Mid-Tempo', 'Chill']), isCore: true, showOnHomepage: true, displayOrder: 3, defaultValue: 'HIGH ENERGY' },
+      { fieldKey: 'listenersCount', label: 'How Many Are Live (Listeners)', fieldType: 'number', sectionGroup: 'core', isCore: true, showOnHomepage: true, displayOrder: 4, defaultValue: '18420' },
+      { fieldKey: 'tagline', label: 'Station Tagline / Banner Subtext', fieldType: 'text', sectionGroup: 'core', isCore: true, showOnHomepage: true, displayOrder: 5, defaultValue: '24/7 Global Broadcast Stream' },
+      { fieldKey: 'description', label: 'Station Description', fieldType: 'textarea', sectionGroup: 'core', isCore: true, showOnHomepage: true, displayOrder: 6, defaultValue: '' },
+      { fieldKey: 'bgColor', label: 'Card Background Color', fieldType: 'color', sectionGroup: 'visual', isCore: true, showOnHomepage: true, displayOrder: 7, defaultValue: '#0F1523' },
+      { fieldKey: 'accentColor', label: 'Highlight / Accent Color', fieldType: 'color', sectionGroup: 'visual', isCore: true, showOnHomepage: true, displayOrder: 8, defaultValue: '#FACC15' },
+      { fieldKey: 'listenButtonLabel', label: 'Listen Button Label', fieldType: 'text', sectionGroup: 'visual', isCore: true, showOnHomepage: true, displayOrder: 9, defaultValue: 'Listen Live' },
+      { fieldKey: 'listenButtonColor', label: 'Listen Button Color', fieldType: 'color', sectionGroup: 'visual', isCore: true, showOnHomepage: true, displayOrder: 10, defaultValue: '#FACC15' },
+      { fieldKey: 'artworkUrl', label: 'Station Picture / Cover Artwork', fieldType: 'image', sectionGroup: 'visual', isCore: true, showOnHomepage: true, displayOrder: 11, defaultValue: '' },
+      { fieldKey: 'region', label: 'Global / Region Option', fieldType: 'select', sectionGroup: 'global', optionsJson: JSON.stringify(['Global', 'North America', 'Europe', 'Asia-Pacific', 'Africa & Global', 'Latin America', 'Caribbean & Americas']), isCore: true, showOnHomepage: true, displayOrder: 12, defaultValue: 'Global' },
+      { fieldKey: 'language', label: 'Broadcast Language', fieldType: 'text', sectionGroup: 'global', isCore: true, showOnHomepage: false, displayOrder: 13, defaultValue: 'Global / English' },
+      { fieldKey: 'category', label: 'Channel Tier', fieldType: 'select', sectionGroup: 'global', optionsJson: JSON.stringify(['main', 'specialty']), isCore: true, showOnHomepage: false, displayOrder: 14, defaultValue: 'main' },
+      { fieldKey: 'status', label: 'Broadcast Status', fieldType: 'select', sectionGroup: 'global', optionsJson: JSON.stringify(['live', 'scheduled', 'maintenance', 'disabled']), isCore: true, showOnHomepage: true, displayOrder: 15, defaultValue: 'live' },
+      { fieldKey: 'featured', label: 'Feature on Homepage', fieldType: 'boolean', sectionGroup: 'global', isCore: true, showOnHomepage: true, displayOrder: 16, defaultValue: 'true' },
+      { fieldKey: 'trending', label: 'Show in Trending Now', fieldType: 'boolean', sectionGroup: 'global', isCore: true, showOnHomepage: false, displayOrder: 17, defaultValue: 'false' },
+      { fieldKey: 'submissionEligible', label: 'Open for Artist Submissions', fieldType: 'boolean', sectionGroup: 'global', isCore: true, showOnHomepage: false, displayOrder: 18, defaultValue: 'true' },
+      { fieldKey: 'mood', label: 'Station Mood', fieldType: 'text', sectionGroup: 'audio', isCore: true, showOnHomepage: true, displayOrder: 19, defaultValue: 'Uplifting' },
+      { fieldKey: 'era', label: 'Musical Era', fieldType: 'select', sectionGroup: 'audio', optionsJson: JSON.stringify(['2026 Current', 'Future Wave', 'Throwback', 'Timeless']), isCore: true, showOnHomepage: false, displayOrder: 20, defaultValue: '2026 Current' },
+      { fieldKey: 'instrumentation', label: 'Instrumentation Profile', fieldType: 'text', sectionGroup: 'audio', isCore: true, showOnHomepage: false, displayOrder: 21, defaultValue: 'Hybrid AI Synthesis' },
+      { fieldKey: 'programmingMode', label: 'Programming Mode', fieldType: 'select', sectionGroup: 'audio', optionsJson: JSON.stringify(['Continuous Rotation', 'Curated Programming', 'Trending Music', 'New Releases', 'Artist Spotlight', 'Producer Spotlight', 'Special Events', 'Scheduled Shows']), isCore: true, showOnHomepage: false, displayOrder: 22, defaultValue: 'Continuous Rotation' },
+      { fieldKey: 'rotationRule', label: 'Rotation Policy Rule', fieldType: 'text', sectionGroup: 'audio', isCore: true, showOnHomepage: false, displayOrder: 23, defaultValue: '60% Established / 40% Emerging Artists · Max 1 repeat per 4 hours' },
+      { fieldKey: 'bpmBase', label: 'Base Tempo (BPM)', fieldType: 'number', sectionGroup: 'audio', isCore: true, showOnHomepage: true, displayOrder: 24, defaultValue: '122' },
+      { fieldKey: 'musicalKey', label: 'Musical Key', fieldType: 'text', sectionGroup: 'audio', isCore: true, showOnHomepage: false, displayOrder: 25, defaultValue: 'Fm' },
+      { fieldKey: 'synthPreset', label: 'Audio Synth Preset', fieldType: 'select', sectionGroup: 'audio', optionsJson: JSON.stringify(['electronic', 'hiphop', 'lofi', 'pop', 'rock', 'afro', 'ambient']), isCore: true, showOnHomepage: false, displayOrder: 26, defaultValue: 'pop' },
+    ]);
+  }
+
+  // 12. Seed Reusable Station Templates
+  const tplCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(stationTemplates);
+  if ((tplCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(stationTemplates).values([
+      {
+        name: 'AI Top 40 High Energy Yellow',
+        description: 'Bold gold-yellow highlight deck with high-contrast Listen Live button and Global priority badge.',
+        templateJson: JSON.stringify({
+          bgColor: '#2B2105',
+          accentColor: '#FACC15',
+          listenButtonLabel: 'Listen Live',
+          listenButtonColor: '#FACC15',
+          energy: 'HIGH ENERGY',
+          region: 'Global',
+          programmingMode: 'Trending Music',
+        }),
+        createdByEmail: 'system@poloenergy.radio',
+      },
+      {
+        name: 'Midnight Studio Cobalt',
+        description: 'Signature Polo Energy deep slate broadcast console with electric blue accents.',
+        templateJson: JSON.stringify({
+          bgColor: '#0F1523',
+          accentColor: '#3B82F6',
+          listenButtonLabel: 'Tune Live',
+          listenButtonColor: '#2563EB',
+          energy: 'High Energy',
+          region: 'Global',
+          programmingMode: 'Continuous Rotation',
+        }),
+        createdByEmail: 'system@poloenergy.radio',
+      },
+      {
+        name: 'Velvet After-Hours Violet',
+        description: 'Warm nocturnal broadcast card designed for R&B, Lo-Fi, Chill, and Late Night stations.',
+        templateJson: JSON.stringify({
+          bgColor: '#161129',
+          accentColor: '#A78BFA',
+          listenButtonLabel: 'Stream Late Night',
+          listenButtonColor: '#7C3AED',
+          energy: 'Chill',
+          region: 'Global',
+          programmingMode: 'Curated Programming',
+        }),
+        createdByEmail: 'system@poloenergy.radio',
+      },
+    ]);
+  }
+
+  // 13. Seed Front-Page Promotional Area Items
+  const promoCountRes = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(promotionalItems);
+  if ((promoCountRes[0]?.count ?? 0) === 0) {
+    await db.insert(promotionalItems).values([
+      {
+        title: 'AI Top 40 High Energy Takeover — Submit Your Next Single',
+        subtitle: 'Polo Energy Global Broadcast Spotlight',
+        body: 'Now accepting verified masters for our flagship yellow-tier AI Top 40 countdown. Upload directly with full royalty split protection and transparent airplay tracking.',
+        contentType: 'image',
+        badgeLabel: 'Featured Campaign',
+        mediaImageUrl: ASSETS.heroStudio,
+        ctaLabel: 'Submit Your Music',
+        ctaUrl: 'portals:artist',
+        bgColor: '#1F1A08',
+        accentColor: '#FACC15',
+        placement: 'frontpage_promo',
+        displayOrder: 1,
+        isActive: true,
+        createdByEmail: 'POLO1ENERGY@GMAIL.COM',
+      },
+      {
+        title: 'Signal Horizon — Spatial Audio Studio Drop',
+        subtitle: 'Exclusive Front-Page Music Preview · Kairo Vance',
+        body: 'Stream the official mastering-room broadcast preview directly from the promotional deck or explore the full studio interview.',
+        contentType: 'music',
+        badgeLabel: 'Music Promo',
+        mediaImageUrl: ASSETS.electronic,
+        audioUrl: null,
+        ctaLabel: 'Open Artist Profile',
+        ctaUrl: 'directory:artists',
+        bgColor: '#0E1729',
+        accentColor: '#3B82F6',
+        placement: 'frontpage_promo',
+        displayOrder: 2,
+        isActive: true,
+        createdByEmail: 'POLO1ENERGY@GMAIL.COM',
+      },
+      {
+        title: 'Producer Beat Battle Championship — Open Registrations',
+        subtitle: '64 Verified Beatmakers · Live on Producer Showcase',
+        body: 'Compete live on air for 30-day flagship rotation, mastering grants, and featured placement across Polo Energy AI Radio Platform.',
+        contentType: 'announcement',
+        badgeLabel: 'Live Event',
+        mediaImageUrl: ASSETS.producerConsole,
+        ctaLabel: 'Register Producer Portfolio',
+        ctaUrl: 'portals:producer',
+        bgColor: '#131126',
+        accentColor: '#A855F7',
+        placement: 'frontpage_promo',
+        displayOrder: 3,
+        isActive: true,
+        createdByEmail: 'POLO1ENERGY@GMAIL.COM',
+      },
+    ]);
+  }
+}
+

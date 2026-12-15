@@ -35,6 +35,12 @@ export const stations = pgTable('stations', {
   language: text('language').notNull().default('Global / English'),
   region: text('region').notNull().default('Global'),
   accentColor: text('accent_color').notNull().default('#3B82F6'),
+  bgColor: text('bg_color').notNull().default('#0F1523'),
+  listenButtonLabel: text('listen_button_label').notNull().default('Listen Live'),
+  listenButtonColor: text('listen_button_color').notNull().default('#3B82F6'),
+  tagline: text('tagline'),
+  customFieldsJson: text('custom_fields_json').notNull().default('{}'),
+  fieldsLocked: boolean('fields_locked').notNull().default(false),
   artworkUrl: text('artwork_url'),
   description: text('description').notNull(),
   programmingMode: text('programming_mode').notNull().default('Continuous Rotation'),
@@ -65,6 +71,8 @@ export const artists = pgTable('artists', {
   verified: boolean('verified').notNull().default(false),
   featured: boolean('featured').notNull().default(false),
   artistOfTheWeek: boolean('artist_of_the_week').notNull().default(false),
+  artistOfTheMonth: boolean('artist_of_the_month').notNull().default(false),
+  isNewlyEmerged: boolean('is_newly_emerged').notNull().default(false),
   followersCount: integer('followers_count').notNull().default(0),
   monthlyListeners: integer('monthly_listeners').notNull().default(0),
   socialLinks: text('social_links'),
@@ -239,6 +247,254 @@ export const auditLogs = pgTable('audit_logs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// =========================================================================
+// EXTENDED ENTERPRISE TABLES: LEGAL CONTRACTS, E-SIGNATURES, SPLITS,
+// REVIEWS, SCHEDULES, DMCA DISPUTES, PREMIERES, SYNC LICENSING & INQUIRIES
+// =========================================================================
+
+export const legalDocuments = pgTable('legal_documents', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  category: text('category').notNull(), // artist_upload | artist_platform | producer_collab | listener_terms | privacy_data | dmca_rights | ai_disclosure | promotion_sponsorship | awards_rules
+  version: text('version').notNull().default('2026.1'),
+  appliesTo: text('applies_to').notNull(),
+  summary: text('summary').notNull(),
+  fullText: text('full_text').notNull(),
+  requiresSignature: boolean('requires_signature').notNull().default(true),
+  effectiveDate: text('effective_date').notNull().default('2026-01-01'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const signedAgreements = pgTable('signed_agreements', {
+  id: serial('id').primaryKey(),
+  userUid: text('user_uid').notNull(),
+  signerName: text('signer_name').notNull(),
+  signerEmail: text('signer_email').notNull(),
+  legalDocumentId: integer('legal_document_id')
+    .references(() => legalDocuments.id)
+    .notNull(),
+  documentSlug: text('document_slug').notNull(),
+  documentVersion: text('document_version').notNull(),
+  trackId: integer('track_id').references(() => tracks.id),
+  agreementScope: text('agreement_scope').notNull().default('account'), // account | track_upload | producer_portfolio | promotion_campaign
+  signatureText: text('signature_text').notNull(),
+  contentHash: text('content_hash').notNull(),
+  royaltySplitSummary: text('royalty_split_summary'),
+  aiDisclosureAttestation: text('ai_disclosure_attestation'),
+  acceptedAt: timestamp('accepted_at').defaultNow().notNull(),
+});
+
+export const royaltySplits = pgTable('royalty_splits', {
+  id: serial('id').primaryKey(),
+  trackId: integer('track_id')
+    .references(() => tracks.id)
+    .notNull(),
+  collaboratorName: text('collaborator_name').notNull(),
+  collaboratorEmail: text('collaborator_email'),
+  role: text('role').notNull(), // Primary Artist | Producer | Vocalist | Songwriter | Rights Holder
+  splitPercent: integer('split_percent').notNull(),
+  verified: boolean('verified').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const trackComments = pgTable('track_comments', {
+  id: serial('id').primaryKey(),
+  trackId: integer('track_id')
+    .references(() => tracks.id)
+    .notNull(),
+  userUid: text('user_uid').notNull(),
+  authorName: text('author_name').notNull(),
+  rating: integer('rating'),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const broadcastSchedules = pgTable('broadcast_schedules', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id')
+    .references(() => stations.id)
+    .notNull(),
+  title: text('title').notNull(),
+  hostName: text('host_name').notNull(),
+  blockType: text('block_type').notNull().default('ai_rotation'), // ai_rotation | radio_takeover | live_premiere | scheduled_show
+  scheduledStart: text('scheduled_start').notNull(),
+  scheduledEnd: text('scheduled_end').notNull(),
+  trackIds: text('track_ids').notNull().default('[]'),
+  policySummary: text('policy_summary'),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const copyrightDisputes = pgTable('copyright_disputes', {
+  id: serial('id').primaryKey(),
+  trackId: integer('track_id').references(() => tracks.id),
+  trackTitle: text('track_title').notNull(),
+  claimantName: text('claimant_name').notNull(),
+  claimantEmail: text('claimant_email').notNull(),
+  disputeType: text('dispute_type').notNull(), // copyright_infringement | unauthorized_sample | vocal_likeness | ai_license_violation | ownership_dispute
+  evidenceSummary: text('evidence_summary').notNull(),
+  status: text('status').notNull().default('open'), // open | investigating | takedown_enforced | dismissed
+  resolutionNotes: text('resolution_notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const networkInquiries = pgTable('network_inquiries', {
+  id: serial('id').primaryKey(),
+  fullName: text('full_name').notNull(),
+  email: text('email').notNull(),
+  topic: text('topic').notNull(),
+  message: text('message').notNull(),
+  status: text('status').notNull().default('new'), // new | reviewed | responded
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const premiereRequests = pgTable('premiere_requests', {
+  id: serial('id').primaryKey(),
+  trackId: integer('track_id').references(() => tracks.id),
+  userUid: text('user_uid').notNull(),
+  artistName: text('artist_name').notNull(),
+  releaseTitle: text('release_title').notNull(),
+  targetStationId: integer('target_station_id').references(() => stations.id),
+  preferredDate: text('preferred_date').notNull(),
+  listeningPartyEnabled: boolean('listening_party_enabled').notNull().default(true),
+  notes: text('notes'),
+  status: text('status').notNull().default('requested'), // requested | scheduled | aired | declined
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const syncLicensingOffers = pgTable('sync_licensing_offers', {
+  id: serial('id').primaryKey(),
+  trackId: integer('track_id')
+    .references(() => tracks.id)
+    .notNull(),
+  buyerName: text('buyer_name').notNull(),
+  buyerEmail: text('buyer_email').notNull(),
+  usageType: text('usage_type').notNull(), // Film / Cinema | Video Game | Commercial Ad | Podcast / Broadcast
+  territory: text('territory').notNull().default('Worldwide'),
+  offerUsd: integer('offer_usd').notNull(),
+  status: text('status').notNull().default('pending'), // pending | accepted | declined
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// =========================================================================
+// FRONT-PAGE MUSIC UPLOADS (AUDIO + VISUAL BOX PICTURE OR YOUTUBE LINK),
+// SELF-TAUGHT OLLAMA AI MEMORY BANK, AND GMAIL FORM DISPATCH LOGS
+// =========================================================================
+
+export const frontpageUploads = pgTable('frontpage_uploads', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  artistName: text('artist_name').notNull(),
+  genre: text('genre').notNull().default('AI Electronic'),
+  description: text('description'),
+  audioUrl: text('audio_url'),
+  visualType: text('visual_type').notNull().default('image'), // image | youtube
+  coverImageUrl: text('cover_image_url'),
+  youtubeUrl: text('youtube_url'),
+  youtubeVideoId: text('youtube_video_id'),
+  bpm: integer('bpm').notNull().default(120),
+  submittedByEmail: text('submitted_by_email'),
+  submittedByUid: text('submitted_by_uid'),
+  playsCount: integer('plays_count').notNull().default(0),
+  featuredOnFrontPage: boolean('featured_on_front_page').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const assistantKnowledge = pgTable('assistant_knowledge', {
+  id: serial('id').primaryKey(),
+  topic: text('topic').notNull(),
+  questionPattern: text('question_pattern').notNull(),
+  knowledgeText: text('knowledge_text').notNull(),
+  source: text('source').notNull().default('seeded'), // seeded | self_learned | user_taught
+  confidenceScore: integer('confidence_score').notNull().default(85),
+  usageCount: integer('usage_count').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const assistantConversations = pgTable('assistant_conversations', {
+  id: serial('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  userUid: text('user_uid'),
+  role: text('role').notNull(), // user | assistant
+  content: text('content').notNull(),
+  learnedKnowledgeId: integer('learned_knowledge_id').references(() => assistantKnowledge.id),
+  feedback: integer('feedback').notNull().default(0), // -1 | 0 | 1
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const emailDispatches = pgTable('email_dispatches', {
+  id: serial('id').primaryKey(),
+  formType: text('form_type').notNull(),
+  recipientEmail: text('recipient_email').notNull().default('POLO1ENERGY@GMAIL.COM'),
+  senderEmail: text('sender_email'),
+  subject: text('subject').notNull(),
+  summaryText: text('summary_text').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  gmailStatus: text('gmail_status').notNull().default('logged_sql'), // sent_gmail | logged_sql | failed
+  gmailMessageId: text('gmail_message_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// =========================================================================
+// FULL-SITE ADMIN CMS: SITE SETTINGS, STATION FIELD REGISTRY, TEMPLATES,
+// AND FRONT-PAGE PROMOTIONAL AREA CONTENT
+// =========================================================================
+
+export const siteSettings = pgTable('site_settings', {
+  id: serial('id').primaryKey(),
+  settingKey: text('setting_key').notNull().unique(),
+  configJson: text('config_json').notNull(),
+  updatedByEmail: text('updated_by_email'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const stationFieldRegistry = pgTable('station_field_registry', {
+  id: serial('id').primaryKey(),
+  fieldKey: text('field_key').notNull().unique(),
+  label: text('label').notNull(),
+  fieldType: text('field_type').notNull().default('text'), // text | textarea | number | color | image | select | boolean
+  sectionGroup: text('section_group').notNull().default('core'), // core | visual | global | audio | custom
+  optionsJson: text('options_json'),
+  defaultValue: text('default_value'),
+  isCore: boolean('is_core').notNull().default(false),
+  showOnHomepage: boolean('show_on_homepage').notNull().default(true),
+  displayOrder: integer('display_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const stationTemplates = pgTable('station_templates', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  templateJson: text('template_json').notNull(),
+  createdByEmail: text('created_by_email'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const promotionalItems = pgTable('promotional_items', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  subtitle: text('subtitle'),
+  body: text('body').notNull(),
+  contentType: text('content_type').notNull().default('image'), // image | music | video | announcement
+  badgeLabel: text('badge_label').default('Featured Promo'),
+  mediaImageUrl: text('media_image_url'),
+  audioUrl: text('audio_url'),
+  youtubeUrl: text('youtube_url'),
+  youtubeVideoId: text('youtube_video_id'),
+  ctaLabel: text('cta_label').default('Explore Now'),
+  ctaUrl: text('cta_url'),
+  bgColor: text('bg_color').notNull().default('#111827'),
+  accentColor: text('accent_color').notNull().default('#FACC15'),
+  placement: text('placement').notNull().default('frontpage_promo'),
+  displayOrder: integer('display_order').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByEmail: text('created_by_email'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   artists: many(artists),
   producers: many(producers),
@@ -246,9 +502,10 @@ export const usersRelations = relations(users, ({ many }) => ({
 
 export const stationsRelations = relations(stations, ({ many }) => ({
   tracks: many(tracks),
+  schedules: many(broadcastSchedules),
 }));
 
-export const tracksRelations = relations(tracks, ({ one }) => ({
+export const tracksRelations = relations(tracks, ({ one, many }) => ({
   artist: one(artists, {
     fields: [tracks.artistId],
     references: [artists.id],
@@ -261,4 +518,7 @@ export const tracksRelations = relations(tracks, ({ one }) => ({
     fields: [tracks.stationId],
     references: [stations.id],
   }),
+  royaltySplits: many(royaltySplits),
+  comments: many(trackComments),
+  signedAgreements: many(signedAgreements),
 }));

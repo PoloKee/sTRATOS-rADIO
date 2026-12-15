@@ -1,15 +1,29 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
+import { syncUserProfileToFirestore } from '../services/artistPortalService';
+
+// Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
+let cachedGmailAccessToken: string | null = null;
+let isSigningIn = false;
 
 interface AuthContextValue {
   firebaseUser: User | null;
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
-  signInWithGoogle: () => Promise<void>;
+  hasGmailAccess: boolean;
+  signInWithGoogle: () => Promise<string | null>;
   logout: () => Promise<void>;
   getAuthHeaders: () => Promise<Record<string, string>>;
+  getGmailAccessToken: () => string | null;
+  clearGmailAccessToken: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -19,24 +33,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [hasGmailAccess, setHasGmailAccess] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
+      if (user) {
+        if (!cachedGmailAccessToken && !isSigningIn) {
+          setHasGmailAccess(false);
+        }
+        void syncUserProfileToFirestore(user).catch((err) => {
+          console.error('Firestore profile sync failed:', err);
+        });
+      } else {
+        cachedGmailAccessToken = null;
+        setHasGmailAccess(false);
+      }
     });
     return () => unsub();
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     setAuthLoading(true);
     setAuthError(null);
+    isSigningIn = true;
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const result = await signInWithPopup(auth, googleAuthProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedGmailAccessToken = credential.accessToken;
+        setHasGmailAccess(true);
+        return credential.accessToken;
+      }
+      return null;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sign-in was cancelled or blocked.';
       setAuthError(msg);
+      return null;
     } finally {
+      isSigningIn = false;
       setAuthLoading(false);
     }
   }, []);
@@ -45,6 +81,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthLoading(true);
     try {
       await signOut(auth);
+      cachedGmailAccessToken = null;
+      setHasGmailAccess(false);
     } finally {
       setAuthLoading(false);
     }
@@ -56,6 +94,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { Authorization: `Bearer ${token}` };
   }, []);
 
+  const getGmailAccessToken = useCallback(() => cachedGmailAccessToken, []);
+
+  const clearGmailAccessToken = useCallback(() => {
+    cachedGmailAccessToken = null;
+    setHasGmailAccess(false);
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -63,9 +108,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authReady,
         authLoading,
         authError,
+        hasGmailAccess,
         signInWithGoogle,
         logout,
         getAuthHeaders,
+        getGmailAccessToken,
+        clearGmailAccessToken,
       }}
     >
       {children}

@@ -1,9 +1,11 @@
+import type { SiteCmsConfig } from '../lib/siteCmsDefaults';
+
 export interface UserProfile {
   id: number;
   uid: string;
   email: string;
   displayName: string;
-  role: 'listener' | 'artist' | 'producer' | 'moderator' | 'admin' | string;
+  role: 'listener' | 'artist' | 'producer' | 'moderator' | 'admin' | 'super_admin' | string;
   avatarUrl: string | null;
   bio: string | null;
   location: string | null;
@@ -25,6 +27,12 @@ export interface Station {
   language: string;
   region: string;
   accentColor: string;
+  bgColor?: string;
+  listenButtonLabel?: string;
+  listenButtonColor?: string;
+  tagline?: string | null;
+  customFieldsJson?: string;
+  fieldsLocked?: boolean;
   artworkUrl: string | null;
   description: string;
   programmingMode: string;
@@ -52,6 +60,8 @@ export interface Artist {
   verified: boolean;
   featured: boolean;
   artistOfTheWeek: boolean;
+  artistOfTheMonth: boolean;
+  isNewlyEmerged: boolean;
   followersCount: number;
   monthlyListeners: number;
   socialLinks: string | null;
@@ -200,6 +210,196 @@ export interface AuditLogItem {
   createdAt: string;
 }
 
+export interface LegalDocument {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  version: string;
+  appliesTo: string;
+  summary: string;
+  fullText: string;
+  requiresSignature: boolean;
+  effectiveDate: string;
+  updatedAt?: string;
+}
+
+export interface SignedAgreement {
+  id: number;
+  userUid: string;
+  signerName: string;
+  signerEmail: string;
+  legalDocumentId: number;
+  documentSlug: string;
+  documentVersion: string;
+  trackId: number | null;
+  agreementScope: string;
+  signatureText: string;
+  contentHash: string;
+  royaltySplitSummary: string | null;
+  aiDisclosureAttestation: string | null;
+  acceptedAt: string;
+}
+
+export interface RoyaltySplit {
+  id: number;
+  trackId: number;
+  collaboratorName: string;
+  collaboratorEmail: string | null;
+  role: string;
+  splitPercent: number;
+  verified: boolean;
+  createdAt?: string;
+}
+
+export interface TrackComment {
+  id: number;
+  trackId: number;
+  userUid: string;
+  authorName: string;
+  rating: number | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface BroadcastSchedule {
+  id: number;
+  stationId: number;
+  title: string;
+  hostName: string;
+  blockType: string;
+  scheduledStart: string;
+  scheduledEnd: string;
+  trackIds: string;
+  policySummary: string | null;
+  createdByUid: string | null;
+  createdAt?: string;
+}
+
+export interface CopyrightDispute {
+  id: number;
+  trackId: number | null;
+  trackTitle: string;
+  claimantName: string;
+  claimantEmail: string;
+  disputeType: string;
+  evidenceSummary: string;
+  status: string;
+  resolutionNotes: string | null;
+  createdAt: string;
+}
+
+export interface NetworkInquiry {
+  id: number;
+  fullName: string;
+  email: string;
+  topic: string;
+  message: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface PremiereRequest {
+  id: number;
+  trackId: number | null;
+  userUid: string;
+  artistName: string;
+  releaseTitle: string;
+  targetStationId: number | null;
+  preferredDate: string;
+  listeningPartyEnabled: boolean;
+  notes: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface SyncLicensingOffer {
+  id: number;
+  trackId: number;
+  buyerName: string;
+  buyerEmail: string;
+  usageType: string;
+  territory: string;
+  offerUsd: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface FrontpageUpload {
+  id: number;
+  title: string;
+  artistName: string;
+  genre: string;
+  description: string | null;
+  audioUrl: string | null;
+  visualType: 'image' | 'youtube' | string;
+  coverImageUrl: string | null;
+  youtubeUrl: string | null;
+  youtubeVideoId: string | null;
+  bpm: number;
+  submittedByEmail: string | null;
+  submittedByUid: string | null;
+  playsCount: number;
+  featuredOnFrontPage: boolean;
+  createdAt: string;
+}
+
+export interface AssistantKnowledgeItem {
+  id: number;
+  topic: string;
+  questionPattern: string;
+  knowledgeText: string;
+  source: 'seeded' | 'self_learned' | 'user_taught' | string;
+  confidenceScore: number;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StationFieldDefinition {
+  id: number;
+  fieldKey: string;
+  label: string;
+  fieldType: 'text' | 'textarea' | 'number' | 'color' | 'image' | 'select' | 'boolean' | string;
+  sectionGroup: 'core' | 'visual' | 'global' | 'audio' | 'custom' | string;
+  optionsJson: string | null;
+  defaultValue: string | null;
+  isCore: boolean;
+  showOnHomepage: boolean;
+  displayOrder: number;
+}
+
+export interface StationTemplate {
+  id: number;
+  name: string;
+  description: string | null;
+  templateJson: string;
+  createdByEmail: string | null;
+  createdAt: string;
+}
+
+export interface PromotionalItem {
+  id: number;
+  title: string;
+  subtitle: string | null;
+  body: string;
+  contentType: 'image' | 'music' | 'video' | 'announcement' | string;
+  badgeLabel: string | null;
+  mediaImageUrl: string | null;
+  audioUrl: string | null;
+  youtubeUrl: string | null;
+  youtubeVideoId: string | null;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  bgColor: string;
+  accentColor: string;
+  placement: string;
+  displayOrder: number;
+  isActive: boolean;
+  createdByEmail: string | null;
+  createdAt: string;
+}
+
 export interface BootstrapData {
   user: UserProfile | null;
   stations: Station[];
@@ -215,6 +415,18 @@ export interface BootstrapData {
   userVotes: { id: number; category: string; nomineeId: number }[];
   promotions: PromotionCampaign[];
   collabRequests: CollabRequestItem[];
+  legalDocuments: LegalDocument[];
+  signedAgreements: SignedAgreement[];
+  royaltySplits: RoyaltySplit[];
+  trackComments: TrackComment[];
+  broadcastSchedules: BroadcastSchedule[];
+  premiereRequests: PremiereRequest[];
+  frontpageUploads: FrontpageUpload[];
+  assistantKnowledgeCount: number;
+  siteConfig: SiteCmsConfig;
+  promotionalItems: PromotionalItem[];
+  stationFieldRegistry: StationFieldDefinition[];
+  stationTemplates: StationTemplate[];
 }
 
 export type NavSection =
@@ -223,4 +435,6 @@ export type NavSection =
   | 'directory'
   | 'charts'
   | 'portals'
-  | 'about';
+  | 'helphub'
+  | 'about'
+  | 'admin';

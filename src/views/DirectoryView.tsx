@@ -12,12 +12,15 @@ import {
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
+import { useGmail } from '../context/GmailContext';
 import type { Artist, Producer, Station, Track } from '../types/radio';
 import { StudioArtwork } from '../components/StudioArtwork';
+import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
 
 interface DirectoryViewProps {
   initialTab?: string;
   initialArtistId?: number | null;
+  initialGenre?: string | null;
   initialProducerId?: number | null;
   onSelectStation: (stationId: number) => void;
 }
@@ -32,6 +35,7 @@ interface AiDiscoveryResult {
 export const DirectoryView: React.FC<DirectoryViewProps> = ({
   initialTab = 'artists',
   initialArtistId = null,
+  initialGenre = null,
   initialProducerId = null,
   onSelectStation,
 }) => {
@@ -46,6 +50,8 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     refreshData,
   } = useRadio();
   const { firebaseUser, signInWithGoogle } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useGmail();
+  const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
 
   const [tab, setTab] = useState<'artists' | 'producers' | 'discover' | 'videos'>(
     initialTab === 'producers' || initialTab === 'discover' || initialTab === 'videos'
@@ -53,6 +59,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       : 'artists',
   );
   const [search, setSearch] = useState('');
+  const [genreFilter, setGenreFilter] = useState<string>(initialGenre || 'All');
   const [selectedArtistId, setSelectedArtistId] = useState<number | null>(initialArtistId);
   const [selectedProducerId, setSelectedProducerId] = useState<number | null>(initialProducerId);
 
@@ -79,13 +86,31 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     [data],
   );
 
+  const artistGenres = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of artists) {
+      (a.genres || '')
+        .split(/[,/|]+/)
+        .map((g) => g.trim())
+        .filter(Boolean)
+        .forEach((g) => set.add(g));
+    }
+    return ['All', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [artists]);
+
   const filteredArtists = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return artists;
-    return artists.filter((a) =>
-      `${a.name} ${a.genres} ${a.region} ${a.bio}`.toLowerCase().includes(q),
-    );
-  }, [artists, search]);
+    return artists.filter((a) => {
+      if (genreFilter !== 'All') {
+        const tokens = (a.genres || '')
+          .split(/[,/|]+/)
+          .map((g) => g.trim().toLowerCase());
+        if (!tokens.includes(genreFilter.toLowerCase())) return false;
+      }
+      if (!q) return true;
+      return `${a.name} ${a.genres} ${a.region} ${a.bio}`.toLowerCase().includes(q);
+    });
+  }, [artists, search, genreFilter]);
 
   const filteredProducers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,19 +140,34 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     }
     setCollabSubmitting(true);
     try {
+      const projTitle = collabProject;
+      const projMsg = collabMessage;
+      const projBudget = collabBudget;
       await apiFetch('/api/collab-requests', {
         method: 'POST',
         body: JSON.stringify({
           producerId: activeProducer.id,
-          projectTitle: collabProject,
-          message: collabMessage,
-          budgetTier: collabBudget,
+          projectTitle: projTitle,
+          message: projMsg,
+          budgetTier: projBudget,
         }),
       });
       setCollabProject('');
       setCollabMessage('');
       showToast(`Collaboration request sent to ${activeProducer.name}`);
       await refreshData();
+      await queueFormEmailToPoloEnergy({
+        formType: 'Producer Collaboration Inquiry',
+        subject: `[Polo Energy Collab] "${projTitle}" for Producer ${activeProducer.name}`,
+        senderEmail: firebaseUser?.email || null,
+        fields: {
+          Producer: activeProducer.name,
+          'Project Title': projTitle,
+          'Budget / Split Tier': projBudget,
+          Message: projMsg,
+          'Sender Email': firebaseUser?.email || 'Authenticated Creator',
+        },
+      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to send inquiry.');
     } finally {
@@ -177,10 +217,10 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-xs font-medium text-blue-400">
-            Global Creator Directory & Discovery Engine
+            {cms.directoryPageEyebrow}
           </div>
           <h1 className="mt-1 font-display text-4xl font-bold text-white sm:text-5xl">
-            {tab === 'artists' && 'Verified AI Artist Directory'}
+            {tab === 'artists' && cms.directoryPageTitle}
             {tab === 'producers' && 'Studio Producer Directory'}
             {tab === 'discover' && 'AI Music Discovery Engine'}
             {tab === 'videos' && 'Music Video Network'}
@@ -209,6 +249,21 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
               </button>
             ))}
           </div>
+
+          {tab === 'artists' && (
+            <select
+              aria-label="Filter artists by genre"
+              value={genreFilter}
+              onChange={(e) => setGenreFilter(e.target.value)}
+              className="console-well rounded-md px-3 py-2 text-xs text-slate-200 focus:border-blue-500 focus:outline-none"
+            >
+              {artistGenres.map((g) => (
+                <option key={g} value={g}>
+                  {g === 'All' ? 'All Genres' : g}
+                </option>
+              ))}
+            </select>
+          )}
 
           {(tab === 'artists' || tab === 'producers') && (
             <div className="relative w-full sm:w-64">
@@ -284,9 +339,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="text-xs text-blue-400">
                     {activeArtist.artistOfTheWeek
-                      ? 'Artist of the Week · Verified'
+                      ? 'Polo Energy Spotlight · Verified'
                       : activeArtist.verified
-                        ? 'Verified STRATOS Artist'
+                        ? 'Verified Polo Energy Artist'
                         : 'Emerging Independent Artist'}
                   </div>
                   <h2 className="mt-1 font-display text-3xl font-bold text-white">
@@ -503,7 +558,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                   required
                   value={collabMessage}
                   onChange={(e) => setCollabMessage(e.target.value)}
-                  placeholder="Describe your genre, vocal direction, target STRATOS stations, and release timeline..."
+                  placeholder="Describe your genre, vocal direction, target Polo Energy stations, and release timeline..."
                   className="console-well w-full rounded-md px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
                 />
                 <button
@@ -522,11 +577,11 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       {/* TAB 3: AI MUSIC DISCOVERY ENGINE */}
       {tab === 'discover' && (
         <div className="space-y-8">
-          {/* Interactive Gemini AI Discovery Console */}
+          {/* Interactive Ollama (qwen3.5) AI Discovery Console */}
           <div className="console-panel-double rounded-lg p-6">
             <div className="flex items-center gap-2 text-xs font-medium text-blue-400">
               <Sparkles className="h-4 w-4" />
-              STRATOS AI Discovery Curator
+              Polo Energy AI Discovery Curator
             </div>
             <h2 className="mt-1 font-display text-3xl font-bold text-white">
               Describe Your Mood, Setting, or Sonic Texture

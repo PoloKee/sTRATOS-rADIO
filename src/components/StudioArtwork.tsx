@@ -99,7 +99,7 @@ export const StudioArtwork: React.FC<StudioArtworkProps> = ({
         />
         {!compact && (
           <span className="font-mono text-[10px] tracking-widest text-slate-400">
-            STRATOS
+            POLO ENERGY
           </span>
         )}
       </div>

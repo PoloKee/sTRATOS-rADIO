@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
-import { users } from '../db/schema.ts';
+import { artists, users } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
 
 export interface AuthUserRecord {
@@ -23,14 +23,75 @@ export interface AuthRequest extends Request {
   dbUser?: AuthUserRecord;
 }
 
+export const TOP_SUPER_ADMIN_EMAIL = 'polo1energy@gmail.com';
 const INITIAL_ADMIN_EMAIL = 'nts4atl@gmail.com';
 
+export function isTopSuperAdminEmail(email: string | null | undefined): boolean {
+  return (email || '').trim().toLowerCase() === TOP_SUPER_ADMIN_EMAIL;
+}
+
+export function isSuperAdminRole(role: string | null | undefined): boolean {
+  return role === 'super_admin';
+}
+
+export function isAdminRole(role: string | null | undefined): boolean {
+  return role === 'super_admin' || role === 'admin' || role === 'moderator';
+}
+
+async function ensureTopAdminArtistProfile(user: AuthUserRecord): Promise<void> {
+  try {
+    const existingArtists = await db
+      .select()
+      .from(artists)
+      .where(eq(artists.userId, user.id))
+      .limit(1);
+
+    if (existingArtists.length > 0) {
+      if (!existingArtists[0].verified) {
+        await db
+          .update(artists)
+          .set({ verified: true, featured: true })
+          .where(eq(artists.id, existingArtists[0].id));
+      }
+      return;
+    }
+
+    await db
+      .insert(artists)
+      .values({
+        userId: user.id,
+        slug: 'polo-energy-official',
+        name: user.displayName || 'Polo Energy',
+        avatarUrl: user.avatarUrl || '/src/assets/images/artist_spotlight_portrait_1795842094108.jpg',
+        bio: 'Founder, Top Administrator, and Official Featured Recording Artist on the Polo Energy AI Radio Platform.',
+        genres: 'Electronic, Hip-Hop, Pop, Synth-Pop',
+        region: 'Global',
+        verified: true,
+        featured: true,
+        artistOfTheWeek: false,
+        artistOfTheMonth: false,
+        isNewlyEmerged: false,
+        followersCount: 0,
+        monthlyListeners: 0,
+      })
+      .onConflictDoNothing();
+  } catch (err) {
+    console.error('Could not verify Top Admin artist profile:', err);
+  }
+}
+
 export async function syncFirebaseUser(decoded: DecodedIdToken): Promise<AuthUserRecord> {
-  const email = decoded.email || `${decoded.uid}@stratos.radio`;
+  const email = decoded.email || `${decoded.uid}@poloenergy.radio`;
+  const lowerEmail = email.toLowerCase();
   const displayName =
     decoded.name || email.split('@')[0] || 'Broadcast Member';
-  const defaultRole =
-    email.toLowerCase() === INITIAL_ADMIN_EMAIL ? 'admin' : 'listener';
+  const isTopSuperAdmin = lowerEmail === TOP_SUPER_ADMIN_EMAIL;
+  const isInitialAdmin = lowerEmail === INITIAL_ADMIN_EMAIL;
+  const defaultRole = isTopSuperAdmin
+    ? 'super_admin'
+    : isInitialAdmin
+      ? 'admin'
+      : 'listener';
 
   try {
     const existing = await db
@@ -40,17 +101,24 @@ export async function syncFirebaseUser(decoded: DecodedIdToken): Promise<AuthUse
       .limit(1);
 
     if (existing.length > 0) {
-      const row = existing[0];
-      if (
-        email.toLowerCase() === INITIAL_ADMIN_EMAIL &&
-        row.role !== 'admin'
-      ) {
+      let row = existing[0];
+      if (isTopSuperAdmin && (row.role !== 'super_admin' || !row.verified || row.suspended)) {
+        const updated = await db
+          .update(users)
+          .set({ role: 'super_admin', verified: true, suspended: false })
+          .where(eq(users.uid, decoded.uid))
+          .returning();
+        row = updated[0];
+      } else if (isInitialAdmin && row.role !== 'admin' && row.role !== 'super_admin') {
         const updated = await db
           .update(users)
           .set({ role: 'admin', verified: true })
           .where(eq(users.uid, decoded.uid))
           .returning();
-        return updated[0];
+        row = updated[0];
+      }
+      if (isTopSuperAdmin) {
+        await ensureTopAdminArtistProfile(row);
       }
       return row;
     }
@@ -63,17 +131,21 @@ export async function syncFirebaseUser(decoded: DecodedIdToken): Promise<AuthUse
         displayName,
         role: defaultRole,
         avatarUrl: decoded.picture || null,
-        verified: defaultRole === 'admin',
+        verified: isTopSuperAdmin || isInitialAdmin,
       })
       .onConflictDoUpdate({
         target: users.uid,
         set: {
           email,
           displayName,
+          ...(isTopSuperAdmin ? { role: 'super_admin', verified: true, suspended: false } : {}),
         },
       })
       .returning();
 
+    if (isTopSuperAdmin) {
+      await ensureTopAdminArtistProfile(inserted[0]);
+    }
     return inserted[0];
   } catch (error) {
     console.error('Failed to sync Firebase user to PostgreSQL:', error);
@@ -96,7 +168,7 @@ export const requireAuth = async (
     const decodedToken = await adminAuth.verifyIdToken(token);
     req.user = decodedToken;
     const dbUser = await syncFirebaseUser(decodedToken);
-    if (dbUser.suspended) {
+    if (dbUser.suspended && !isTopSuperAdminEmail(dbUser.email)) {
       return res.status(403).json({ error: 'This account is currently suspended.' });
     }
     req.dbUser = dbUser;
@@ -131,8 +203,19 @@ export const requireAdmin = async (
   res: Response,
   next: NextFunction,
 ) => {
-  if (!req.dbUser || (req.dbUser.role !== 'admin' && req.dbUser.role !== 'moderator')) {
+  if (!req.dbUser || !isAdminRole(req.dbUser.role)) {
     return res.status(403).json({ error: 'Administrator privileges required.' });
+  }
+  next();
+};
+
+export const requireSuperAdmin = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (!req.dbUser || !isSuperAdminRole(req.dbUser.role)) {
+    return res.status(403).json({ error: 'Top Administrator (Super Admin) privileges required.' });
   }
   next();
 };

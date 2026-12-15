@@ -76,7 +76,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
   const stationLiked = currentStation ? isFavorited('station', currentStation.id) : false;
 
   const handleShare = () => {
-    const shareText = `Listening to "${currentTrack?.title || 'Live Broadcast'}" by ${currentTrack?.artistName || 'STRATOS RADIO'} on ${currentStation?.name || 'STRATOS RADIO'}`;
+    const shareText = `Listening to "${currentTrack?.title || 'Live Broadcast'}" by ${currentTrack?.artistName || 'Polo Energy AI Radio Platform'} on ${currentStation?.name || 'Polo Energy AI Radio Platform'}`;
     if (navigator.clipboard) {
       void navigator.clipboard.writeText(shareText);
     }
@@ -90,7 +90,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4 sm:px-10">
           <div className="flex items-center gap-4 min-w-0">
             <span className="font-display text-xl font-bold tracking-wider text-white whitespace-nowrap">
-              STRATOS RADIO
+              POLO ENERGY AI RADIO
             </span>
             <span className="text-slate-600" aria-hidden="true">/</span>
             <span className="truncate text-sm text-slate-300">
@@ -157,7 +157,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
               <div className="h-24 w-24 shrink-0 overflow-hidden rounded-md border border-slate-700/70">
                 <StudioArtwork
                   src={currentTrack?.artworkUrl || currentStation?.artworkUrl}
-                  title={currentTrack?.title || currentStation?.name || 'STRATOS'}
+                  title={currentTrack?.title || currentStation?.name || 'Polo Energy AI Radio'}
                   accentColor={accent}
                   compact
                 />
@@ -182,7 +182,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
                     }}
                     className="hover:text-blue-400 transition-colors"
                   >
-                    {currentTrack?.artistName || 'STRATOS Broadcast'}
+                    {currentTrack?.artistName || 'Polo Energy Broadcast'}
                   </button>
                   {currentTrack?.producerName && (
                     <>
@@ -491,7 +491,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
           <div className="h-11 w-11 shrink-0 overflow-hidden rounded-sm border border-slate-700/80">
             <StudioArtwork
               src={currentTrack?.artworkUrl || currentStation?.artworkUrl}
-              title={currentTrack?.title || currentStation?.name || 'STRATOS'}
+              title={currentTrack?.title || currentStation?.name || 'Polo Energy AI Radio'}
               accentColor={accent}
               compact
             />
@@ -510,7 +510,7 @@ export const PersistentPlayer: React.FC<PersistentPlayerProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-1.5 truncate text-xs text-slate-400">
-              <span className="truncate">{currentTrack?.artistName || 'STRATOS RADIO'}</span>
+              <span className="truncate">{currentTrack?.artistName || 'Polo Energy AI Radio Platform'}</span>
               <span aria-hidden="true">·</span>
               <span className="truncate text-slate-300">{currentStation?.name}</span>
             </div>

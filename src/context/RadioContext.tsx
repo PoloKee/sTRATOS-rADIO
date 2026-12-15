@@ -114,7 +114,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return payload.tracks.filter((t) => t.submissionStatus === 'broadcasting').slice(0, 8);
       });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to reach STRATOS RADIO server.');
+      setError(err instanceof Error ? err.message : 'Unable to reach Polo Energy AI Radio Platform server.');
     } finally {
       setLoading(false);
     }
@@ -175,7 +175,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           id: station.id * 1000,
           title: `${station.name} Live Stream`,
           artistId: null,
-          artistName: 'STRATOS Broadcast Rotation',
+          artistName: 'Polo Energy Broadcast Rotation',
           featuredArtists: null,
           producerId: null,
           producerName: null,

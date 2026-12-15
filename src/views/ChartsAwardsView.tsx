@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
+import { useGmail } from '../context/GmailContext';
 import { StudioArtwork } from '../components/StudioArtwork';
+import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
 
 interface ChartsAwardsViewProps {
   initialTab?: string;
@@ -29,7 +31,7 @@ const PROMO_TIERS = [
     name: 'Sponsored Station Spotlight',
     price: 249,
     audience: 'For targeted genre launches',
-    summary: 'Sponsored presenter callout and highlighted listing on your chosen STRATOS genre channel.',
+    summary: 'Sponsored presenter callout and highlighted listing on your chosen Polo Energy genre channel.',
   },
   {
     name: 'Global Release Premiere Campaign',
@@ -47,13 +49,13 @@ const PROMO_TIERS = [
     name: 'Sponsored Editorial Interview',
     price: 199,
     audience: 'For story-driven creator profiles',
-    summary: 'Published producer/artist Q&A in the STRATOS Newsroom clearly labeled as Sponsored.',
+    summary: 'Published producer/artist Q&A in the Polo Energy Newsroom clearly labeled as Sponsored.',
   },
   {
     name: 'Music Video Network Spotlight',
     price: 299,
     audience: 'For 4K AI visualizers & music films',
-    summary: 'Lead placement inside the STRATOS Music Video Network for 14 days.',
+    summary: 'Lead placement inside the Polo Energy Music Video Network for 14 days.',
   },
 ];
 
@@ -62,6 +64,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
 }) => {
   const { data, apiFetch, playTrack, refreshData, showToast } = useRadio();
   const { firebaseUser, signInWithGoogle } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useGmail();
 
   const [tab, setTab] = useState<'charts' | 'awards' | 'community' | 'marketplace'>(
     initialTab === 'awards' || initialTab === 'community' || initialTab === 'marketplace'
@@ -158,19 +161,34 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
     }
     setPosting(true);
     try {
+      const titleVal = postTitle;
+      const genreVal = postGenre;
+      const bodyVal = postBody;
       await apiFetch('/api/community', {
         method: 'POST',
         body: JSON.stringify({
           postType,
-          title: postTitle,
-          genre: postGenre,
-          body: postBody,
+          title: titleVal,
+          genre: genreVal,
+          body: bodyVal,
         }),
       });
       setPostTitle('');
       setPostBody('');
-      showToast('Published to the STRATOS Community Board.');
+      showToast('Published to the Polo Energy Community Board.');
       await refreshData();
+      await queueFormEmailToPoloEnergy({
+        formType: 'Community Board Post',
+        subject: `[Polo Energy Community] ${titleVal}`,
+        senderEmail: firebaseUser?.email || null,
+        fields: {
+          'Post Type': postType,
+          Title: titleVal,
+          Genre: genreVal,
+          Body: bodyVal,
+          Author: firebaseUser?.displayName || firebaseUser?.email || 'Member',
+        },
+      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to publish post.');
     } finally {
@@ -200,19 +218,33 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
     }
     setPromoSubmitting(true);
     try {
+      const artistVal = promoArtist || data?.user?.displayName || 'Artist';
+      const pkgVal = promoPkg;
+      const notesVal = promoNotes;
       await apiFetch('/api/promotions', {
         method: 'POST',
         body: JSON.stringify({
-          artistName: promoArtist || data?.user?.displayName || 'Artist',
-          packageType: promoPkg,
+          artistName: artistVal,
+          packageType: pkgVal,
           targetStationId: promoStationId ? Number(promoStationId) : null,
-          notes: promoNotes,
+          notes: notesVal,
         }),
       });
       setPromoArtist('');
       setPromoNotes('');
       showToast('Promotional campaign submitted for compliance review.');
       await refreshData();
+      await queueFormEmailToPoloEnergy({
+        formType: 'Artist Promotion Campaign Booking',
+        subject: `[Polo Energy Promotion] ${pkgVal} — ${artistVal}`,
+        senderEmail: firebaseUser?.email || null,
+        fields: {
+          'Artist Name': artistVal,
+          Package: pkgVal,
+          Notes: notesVal || 'None provided',
+          'Account Email': firebaseUser?.email || 'Authenticated Artist',
+        },
+      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to submit promotion request.');
     } finally {
@@ -232,15 +264,17 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
     [data],
   );
 
+  const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
+
   return (
     <div className="mx-auto max-w-[1380px] space-y-8 px-5 py-10 pb-28 sm:px-8">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-xs font-medium text-blue-400">
-            Transparent Rankings · Annual Awards · Global Newsroom
+            {cms.chartsPageEyebrow}
           </div>
           <h1 className="mt-1 font-display text-4xl font-bold text-white sm:text-5xl">
-            {tab === 'charts' && 'Global AI Music Charts'}
+            {tab === 'charts' && cms.chartsPageTitle}
             {tab === 'awards' && 'Annual AI Music Awards'}
             {tab === 'community' && 'Newsroom & Creator Community'}
             {tab === 'marketplace' && 'Artist Promotion Marketplace'}
@@ -384,7 +418,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
                         {artist.name}
                         {artist.artistOfTheWeek && (
                           <span className="ml-2 text-xs font-normal text-blue-400">
-                            · Artist of the Week
+                            · Polo Energy Spotlight
                           </span>
                         )}
                       </td>
@@ -444,7 +478,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
             <div>
               <div className="flex items-center gap-2 text-xs font-medium text-blue-400">
                 <Trophy className="h-4 w-4" />
-                STRATOS Annual AI Music Awards · Global Community Ballot
+                Polo Energy AI Radio Platform · Annual AI Music Awards Ballot
               </div>
               <h2 className="mt-1 font-display text-3xl font-bold text-white">
                 Cast One Verified Vote Per Category
@@ -690,7 +724,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
               Editorial Firewall Guarantee
             </div>
             <p className="mt-1.5 text-sm text-slate-300">
-              Paid promotional packages are strictly labeled as <strong>Sponsored Placement</strong> and never influence organic chart rankings, editorial Artist of the Week selections, or AI Music Awards outcomes.
+              Paid promotional packages are strictly labeled as <strong>Sponsored Placement</strong> and never influence organic chart rankings, editorial Polo Energy or AI Artist of the Month selections, or AI Music Awards outcomes.
             </p>
           </div>
 

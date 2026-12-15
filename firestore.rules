@@ -1,0 +1,283 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Top Admin / Super Admin (Verified Google account)
+    function isSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'polo1energy@gmail.com';
+    }
+
+    // Verified Bootstrapped Admins (Zero DB reads — safe for list queries)
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'polo1energy@gmail.com'
+        || request.auth.token.email == 'nts4atl@gmail.com'
+      );
+    }
+
+    // Full Admin Check (Super Admin, Bootstrapped verified admin, OR trusted /admins registry)
+    function isAdmin() {
+      return isSuperAdmin() || isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'bio', 'location', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role is string && data.role in ['listener', 'artist', 'producer', 'moderator', 'admin', 'super_admin']
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 600))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArtistApplication(data) {
+      return data.keys().hasAll([
+          'uid', 'stageName', 'legalName', 'primaryGenres', 'region', 'bio',
+          'aiToolsStack', 'membershipAgreementSigned', 'legalSignature',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'stageName', 'legalName', 'primaryGenres', 'region', 'bio',
+          'aiToolsStack', 'portfolioUrl', 'socialHandle',
+          'membershipAgreementSigned', 'legalSignature',
+          'status', 'reviewerNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.stageName is string && data.stageName.size() >= 2 && data.stageName.size() <= 100
+        && data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 120
+        && data.primaryGenres is string && data.primaryGenres.size() >= 2 && data.primaryGenres.size() <= 200
+        && data.region is string && data.region.size() >= 2 && data.region.size() <= 100
+        && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 1500
+        && data.aiToolsStack is string && data.aiToolsStack.size() >= 2 && data.aiToolsStack.size() <= 300
+        && (!('portfolioUrl' in data) || (data.portfolioUrl is string && data.portfolioUrl.size() <= 300))
+        && (!('socialHandle' in data) || (data.socialHandle is string && data.socialHandle.size() <= 120))
+        && data.membershipAgreementSigned == true
+        && data.legalSignature is string && data.legalSignature.size() >= 2 && data.legalSignature.size() <= 120
+        && data.status is string && data.status in ['pending_review', 'approved', 'rejected']
+        && (!('reviewerNotes' in data) || (data.reviewerNotes is string && data.reviewerNotes.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMusicSubmission(data) {
+      return data.keys().hasAll([
+          'uid', 'title', 'artistName', 'genre', 'mood', 'bpm', 'musicalKey',
+          'desiredChannels', 'releaseDate', 'explicit', 'isInstrumental', 'isPremiere',
+          'rightsOwnership', 'rightsDistribution', 'rightsSampleCleared', 'rightsAiLicensed',
+          'contractAccepted', 'legalSignature', 'royaltySplitSummary', 'contractHash',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'title', 'artistName', 'producerName', 'genre', 'mood', 'bpm', 'musicalKey',
+          'desiredChannels', 'releaseDate', 'aiToolsUsed', 'description',
+          'explicit', 'isInstrumental', 'isPremiere',
+          'rightsOwnership', 'rightsDistribution', 'rightsSampleCleared', 'rightsAiLicensed',
+          'contractAccepted', 'legalSignature', 'royaltySplitSummary', 'contractHash',
+          'status', 'reviewNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.artistName is string && data.artistName.size() >= 2 && data.artistName.size() <= 100
+        && (!('producerName' in data) || (data.producerName is string && data.producerName.size() <= 100))
+        && data.genre is string && data.genre.size() >= 2 && data.genre.size() <= 80
+        && data.mood is string && data.mood.size() >= 2 && data.mood.size() <= 60
+        && data.bpm is number && data.bpm >= 40 && data.bpm <= 240
+        && data.musicalKey is string && data.musicalKey.size() >= 1 && data.musicalKey.size() <= 12
+        && data.desiredChannels is string && data.desiredChannels.size() >= 2 && data.desiredChannels.size() <= 260
+        && data.releaseDate is string && data.releaseDate.size() >= 4 && data.releaseDate.size() <= 30
+        && (!('aiToolsUsed' in data) || (data.aiToolsUsed is string && data.aiToolsUsed.size() <= 300))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1500))
+        && data.explicit is bool
+        && data.isInstrumental is bool
+        && data.isPremiere is bool
+        && data.rightsOwnership == true
+        && data.rightsDistribution == true
+        && data.rightsSampleCleared == true
+        && data.rightsAiLicensed == true
+        && data.contractAccepted == true
+        && data.legalSignature is string && data.legalSignature.size() >= 2 && data.legalSignature.size() <= 120
+        && data.royaltySplitSummary is string && data.royaltySplitSummary.size() >= 2 && data.royaltySplitSummary.size() <= 500
+        && data.contractHash is string && data.contractHash.size() >= 8 && data.contractHash.size() <= 128
+        && data.status is string && data.status in ['draft', 'submitted', 'under_review', 'approved', 'broadcasting', 'rejected', 'archived']
+        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection Probe Collection (Read-Only single doc)
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Trusted Admin Registry (Immutable from Client SDK)
+    match /admins/{adminId} {
+      allow get: if isOwner(adminId) || isAdmin();
+      allow list, write: if false;
+    }
+
+    // Public User Profiles (PII Isolated in /private subcollection)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'listener'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'bio', 'location', 'updatedAt']))
+          || (
+            isAdmin()
+            && existing().role != 'super_admin'
+            && existing().role != 'admin'
+            && incoming().role in ['listener', 'artist', 'producer', 'moderator']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'bio', 'location', 'updatedAt'])
+          )
+          || (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'location', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Private PII Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && isAdmin();
+      }
+    }
+
+    // Artist Applications & Registrations
+    match /artistApplications/{applicationId} {
+      allow get: if isValidId(applicationId) && (isOwner(existing().uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(applicationId)
+        && isValidArtistApplication(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending_review'
+        && !('reviewerNotes' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(applicationId)
+        && isValidArtistApplication(incoming())
+        && incoming().uid == existing().uid
+        && incoming().legalName == existing().legalName
+        && incoming().legalSignature == existing().legalSignature
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNotes', 'updatedAt']))
+          || (
+            isOwner(existing().uid)
+            && existing().status == 'pending_review'
+            && incoming().status == 'pending_review'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'stageName', 'primaryGenres', 'region', 'bio', 'aiToolsStack',
+              'portfolioUrl', 'socialHandle', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    // Artist Music Submissions
+    match /musicSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isOwner(existing().uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(submissionId)
+        && isValidMusicSubmission(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().status == 'draft' || incoming().status == 'submitted')
+        && !('reviewNotes' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(submissionId)
+        && isValidMusicSubmission(incoming())
+        && incoming().uid == existing().uid
+        && incoming().legalSignature == existing().legalSignature
+        && incoming().contractHash == existing().contractHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNotes', 'updatedAt']))
+          || (
+            isOwner(existing().uid)
+            && existing().status == 'draft'
+            && (incoming().status == 'draft' || incoming().status == 'submitted')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'genre', 'mood', 'desiredChannels', 'description', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+  }
+}

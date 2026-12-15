@@ -1,5 +1,5 @@
 /**
- * STRATOS RADIO — Dual-Source Real-Time Web Audio Broadcast Engine
+ * Polo Energy AI Radio Platform — Dual-Source Real-Time Web Audio Broadcast Engine
  *
  * Streams genuine real-time audio routed through a live AudioContext, DynamicsCompressor,
  * Master GainNode, and AnalyserNode (FFT 256) powering all visualizers.

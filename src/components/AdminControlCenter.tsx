@@ -1,19 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Briefcase,
+  CalendarCheck,
   Check,
   FileCheck,
+  FileSignature,
+  Mail,
   PlusCircle,
   Radio,
+  Scale,
   ShieldAlert,
   Sparkles,
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useRadio } from '../context/RadioContext';
+import {
+  reviewArtistApplication,
+  subscribeToAllArtistApplications,
+  type ArtistApplicationRecord,
+} from '../services/artistPortalService';
 import type {
   AuditLogItem,
+  BroadcastSchedule,
+  CopyrightDispute,
+  NetworkInquiry,
+  PremiereRequest,
   PromotionCampaign,
+  SignedAgreement,
   Station,
+  SyncLicensingOffer,
   Track,
   UserProfile,
 } from '../types/radio';
@@ -29,12 +46,23 @@ interface AdminOverviewData {
     liveListeners: number;
     totalPlays: number;
     pendingApprovals: number;
+    signedContracts?: number;
+    openDisputes?: number;
+    legalTemplates?: number;
+    royaltySplitsLogged?: number;
+    listenerReviews?: number;
   };
   users: UserProfile[];
   tracks: Track[];
   stations: Station[];
   promotions: PromotionCampaign[];
   auditLogs: AuditLogItem[];
+  signedAgreements?: SignedAgreement[];
+  copyrightDisputes?: CopyrightDispute[];
+  networkInquiries?: NetworkInquiry[];
+  broadcastSchedules?: BroadcastSchedule[];
+  premiereRequests?: PremiereRequest[];
+  syncLicensingOffers?: SyncLicensingOffer[];
 }
 
 interface AiScheduleResult {
@@ -51,13 +79,16 @@ interface AiScheduleResult {
 }
 
 export const AdminControlCenter: React.FC = () => {
+  const { firebaseUser, authReady } = useAuth();
   const { apiFetch, refreshData, showToast, playTrack, tuneStation } = useRadio();
   const [adminData, setAdminData] = useState<AdminOverviewData | null>(null);
+  const [artistApplications, setArtistApplications] = useState<ArtistApplicationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [section, setSection] = useState<
-    'overview' | 'music' | 'stations' | 'programming' | 'users' | 'audit'
+    'overview' | 'music' | 'stations' | 'programming' | 'legal' | 'users' | 'audit'
   >('overview');
+  const [publishingSchedule, setPublishingSchedule] = useState(false);
 
   // New station form
   const [stName, setStName] = useState('');
@@ -99,6 +130,27 @@ export const AdminControlCenter: React.FC = () => {
     void loadOverview();
   }, [loadOverview]);
 
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    const unsub = subscribeToAllArtistApplications((rows) => {
+      setArtistApplications(rows);
+    });
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  const handleReviewArtistApplication = async (
+    applicationId: string,
+    status: 'approved' | 'rejected',
+    notes: string,
+  ) => {
+    try {
+      await reviewArtistApplication(applicationId, status, notes);
+      showToast(`Artist application marked ${status}.`);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Unable to review application.');
+    }
+  };
+
   const handleTrackStatus = async (
     trackId: number,
     submissionStatus: string,
@@ -139,7 +191,7 @@ export const AdminControlCenter: React.FC = () => {
       setStName('');
       setStGenre('');
       setStDescription('');
-      showToast(`Station "${res.station.name}" launched live across STRATOS RADIO.`);
+      showToast(`Station "${res.station.name}" launched live across Polo Energy AI Radio Platform.`);
       await Promise.all([loadOverview(), refreshData()]);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to launch station.');
@@ -213,6 +265,86 @@ export const AdminControlCenter: React.FC = () => {
     }
   };
 
+  const handlePublishSchedule = async () => {
+    if (!aiSchedule || !progStationId) return;
+    setPublishingSchedule(true);
+    try {
+      const start = new Date();
+      const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+      await apiFetch('/api/admin/schedules', {
+        method: 'POST',
+        body: JSON.stringify({
+          stationId: Number(progStationId),
+          title: aiSchedule.blockTitle,
+          hostName: 'Polo Energy AI Programming Desk',
+          blockType: 'ai_rotation',
+          scheduledStart: start.toISOString(),
+          scheduledEnd: end.toISOString(),
+          trackIds: aiSchedule.slots.map((s) => s.trackId).filter((id) => Number.isInteger(id) && id > 0),
+          policySummary: `${aiSchedule.policySummary} (${aiSchedule.emergingRatioPercent}% Emerging)`,
+        }),
+      });
+      showToast(`Broadcast block "${aiSchedule.blockTitle}" saved to live station schedule.`);
+      await Promise.all([loadOverview(), refreshData()]);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to save schedule.');
+    } finally {
+      setPublishingSchedule(false);
+    }
+  };
+
+  const handleDisputeAction = async (id: number, status: string, resolutionNotes?: string) => {
+    try {
+      await apiFetch(`/api/admin/disputes/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, resolutionNotes }),
+      });
+      showToast(`Rights dispute updated to ${status.replace('_', ' ')}.`);
+      await Promise.all([loadOverview(), refreshData()]);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update dispute.');
+    }
+  };
+
+  const handleInquiryAction = async (id: number, status: string) => {
+    try {
+      await apiFetch(`/api/admin/inquiries/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Inquiry marked ${status}.`);
+      await loadOverview();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update inquiry.');
+    }
+  };
+
+  const handleSyncOfferAction = async (id: number, status: string) => {
+    try {
+      await apiFetch(`/api/admin/sync-offers/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Sync licensing offer marked ${status}.`);
+      await loadOverview();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update sync offer.');
+    }
+  };
+
+  const handlePremiereAction = async (id: number, status: string) => {
+    try {
+      await apiFetch(`/api/admin/premieres/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Premiere request marked ${status}.`);
+      await loadOverview();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update premiere request.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="console-panel rounded-lg p-8 text-sm text-slate-400">
@@ -248,6 +380,10 @@ export const AdminControlCenter: React.FC = () => {
               { id: 'music', label: `Submissions & Rights (${m.pendingApprovals} pending)` },
               { id: 'stations', label: `Stations (${adminData.stations.length})` },
               { id: 'programming', label: 'AI Programming Engine' },
+              {
+                id: 'legal',
+                label: `Legal & Disputes (${m.openDisputes ?? 0} open)`,
+              },
               { id: 'users', label: `Users & Promos (${adminData.users.length})` },
               { id: 'audit', label: 'Audit Logs' },
             ] as const
@@ -275,9 +411,9 @@ export const AdminControlCenter: React.FC = () => {
               { label: 'Concurrent Live Listeners', value: m.liveListeners.toLocaleString() },
               { label: 'Tracks in Live Rotation', value: m.tracksInRotation },
               { label: 'Pending Review Queue', value: m.pendingApprovals },
-              { label: 'Registered Artists', value: m.totalArtists },
-              { label: 'Registered Producers', value: m.totalProducers },
-              { label: 'Authenticated Accounts', value: m.totalUsers },
+              { label: 'Signed Legal Contracts', value: m.signedContracts ?? 0 },
+              { label: 'Open DMCA / Rights Disputes', value: m.openDisputes ?? 0 },
+              { label: 'Registered Artists & Producers', value: m.totalArtists + m.totalProducers },
               { label: 'Total Network Plays', value: m.totalPlays.toLocaleString() },
             ].map((stat) => (
               <div key={stat.label} className="console-panel rounded-lg p-4">
@@ -336,29 +472,92 @@ export const AdminControlCenter: React.FC = () => {
 
             <div className="console-panel rounded-lg p-5">
               <h3 className="font-display text-2xl font-bold text-white">
-                Recent Administrative Audit Trail
+                Artist Applications &amp; Registrations ({artistApplications.filter((a) => a.status === 'pending_review').length} pending)
               </h3>
-              <div className="mt-3 space-y-2">
-                {adminData.auditLogs.slice(0, 6).map((log) => (
+              <div className="mt-3 space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {artistApplications.map((app) => (
                   <div
-                    key={log.id}
-                    className="flex items-start justify-between gap-3 border-b border-slate-800/70 pb-2 text-xs"
+                    key={app.id}
+                    className="console-well flex flex-wrap items-center justify-between gap-3 rounded-md p-3.5 text-xs"
                   >
-                    <div>
-                      <div className="font-semibold text-slate-200">{log.action}</div>
-                      <div className="text-slate-400">{log.details}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-white">
+                        {app.stageName}{' '}
+                        <span className="font-normal text-slate-400">({app.legalName})</span>
+                      </div>
+                      <div className="text-slate-400">
+                        {app.primaryGenres} · {app.region} ·{' '}
+                        <span className="font-mono capitalize text-blue-300">
+                          {app.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">{app.aiToolsStack}</div>
                     </div>
-                    <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                      {log.actorEmail.split('@')[0]}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleReviewArtistApplication(
+                            app.id,
+                            'approved',
+                            'Verified Polo Energy AI Radio Platform artist credentials approved.',
+                          )
+                        }
+                        className="tactile-btn-primary inline-flex items-center gap-1 rounded-sm px-2.5 py-1 text-[11px] font-semibold text-white"
+                      >
+                        <Check className="h-3 w-3" />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleReviewArtistApplication(
+                            app.id,
+                            'rejected',
+                            'Additional rights or AI production documentation requested.',
+                          )
+                        }
+                        className="tactile-btn inline-flex items-center gap-1 rounded-sm px-2.5 py-1 text-[11px] text-rose-300"
+                      >
+                        <X className="h-3 w-3" />
+                        Decline
+                      </button>
+                    </div>
                   </div>
                 ))}
-                {adminData.auditLogs.length === 0 && (
+                {artistApplications.length === 0 && (
                   <p className="text-xs text-slate-500">
-                    Audit actions appear here as administrators review music, create channels, or update roles.
+                    New artist applications submitted through the Artist Portal appear here in real time.
                   </p>
                 )}
               </div>
+            </div>
+          </div>
+
+          <div className="console-panel rounded-lg p-5">
+            <h3 className="font-display text-2xl font-bold text-white">
+              Recent Administrative Audit Trail
+            </h3>
+            <div className="mt-3 space-y-2">
+              {adminData.auditLogs.slice(0, 6).map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-start justify-between gap-3 border-b border-slate-800/70 pb-2 text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-200">{log.action}</div>
+                    <div className="text-slate-400">{log.details}</div>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                    {log.actorEmail.split('@')[0]}
+                  </span>
+                </div>
+              ))}
+              {adminData.auditLogs.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  Audit actions appear here as administrators review music, create channels, or update roles.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -613,7 +812,7 @@ export const AdminControlCenter: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-blue-400">
               <Sparkles className="h-4 w-4" />
-              STRATOS AI Radio Programming Engine (Fair & Transparent Rotation)
+              Polo Energy AI Radio Programming Engine (Fair &amp; Transparent Rotation)
             </div>
             <h3 className="mt-1 font-display text-3xl font-bold text-white">
               Generate Balanced Station Programming Block
@@ -676,8 +875,19 @@ export const AdminControlCenter: React.FC = () => {
                   </h4>
                   <p className="mt-0.5 text-xs text-slate-300">{aiSchedule.policySummary}</p>
                 </div>
-                <div className="font-mono text-xs text-emerald-400 tabular-nums">
-                  {aiSchedule.emergingRatioPercent}% Emerging Artist Share
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="font-mono text-xs text-emerald-400 tabular-nums">
+                    {aiSchedule.emergingRatioPercent}% Emerging Artist Share
+                  </div>
+                  <button
+                    type="button"
+                    disabled={publishingSchedule}
+                    onClick={() => void handlePublishSchedule()}
+                    className="tactile-btn-primary inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    <CalendarCheck className="h-3.5 w-3.5" />
+                    {publishingSchedule ? 'Publishing...' : 'Publish to Broadcast Schedule'}
+                  </button>
                 </div>
               </div>
 
@@ -703,6 +913,306 @@ export const AdminControlCenter: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Persisted Broadcast Schedules */}
+          <div className="border-t border-slate-800 pt-5 space-y-3">
+            <h4 className="font-display text-2xl font-bold text-white">
+              Published Broadcast Schedule Blocks ({adminData.broadcastSchedules?.length || 0})
+            </h4>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {(adminData.broadcastSchedules || []).map((sch) => {
+                const st = adminData.stations.find((s) => s.id === sch.stationId);
+                return (
+                  <div key={sch.id} className="console-well rounded-md p-3.5 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-white">{sch.title}</span>
+                      <span className="font-mono text-[10px] uppercase text-blue-300">
+                        {sch.blockType.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="text-slate-400">
+                      {st?.name || `Station #${sch.stationId}`} · Host: {sch.hostName}
+                    </div>
+                    {sch.policySummary && (
+                      <div className="text-[11px] text-slate-500">{sch.policySummary}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4B: LEGAL CONTRACTS, DMCA DISPUTES, SYNC OFFERS & INQUIRIES */}
+      {section === 'legal' && (
+        <div className="space-y-6">
+          {/* Copyright / DMCA Disputes */}
+          <div className="console-panel-double rounded-lg p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Scale className="h-4 w-4 text-rose-400" />
+              <h3 className="font-display text-2xl font-bold text-white">
+                Copyright, DMCA & Vocal Likeness Disputes ({adminData.copyrightDisputes?.length || 0})
+              </h3>
+            </div>
+            {(adminData.copyrightDisputes || []).length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No copyright or vocal-likeness disputes have been filed.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {(adminData.copyrightDisputes || []).map((d) => (
+                  <div
+                    key={d.id}
+                    className="console-well flex flex-wrap items-start justify-between gap-3 rounded-md p-4 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-white">{d.trackTitle}</span>
+                        <span className="font-mono text-[10px] uppercase text-rose-300">
+                          {d.disputeType.replace(/_/g, ' ')}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase text-blue-300">
+                          Status: {d.status.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <div className="text-slate-400">
+                        Claimant: {d.claimantName} ({d.claimantEmail})
+                      </div>
+                      <p className="text-slate-300">{d.evidenceSummary}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleDisputeAction(d.id, 'investigating', 'Assigned to Rights Desk')}
+                        className="tactile-btn rounded-sm px-2.5 py-1 text-[11px] text-slate-200"
+                      >
+                        Investigate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDisputeAction(
+                            d.id,
+                            'takedown_enforced',
+                            'Track archived and removed from active rotation',
+                          )
+                        }
+                        className="tactile-btn rounded-sm border-rose-500/50 px-2.5 py-1 text-[11px] text-rose-300"
+                      >
+                        Enforce Takedown
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDisputeAction(d.id, 'dismissed', 'Claim unsubstantiated')}
+                        className="tactile-btn rounded-sm px-2.5 py-1 text-[11px] text-slate-400"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Executed E-Signature Contract Ledger */}
+          <div className="console-panel overflow-x-auto rounded-lg p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <FileSignature className="h-4 w-4 text-emerald-400" />
+              <h3 className="font-display text-2xl font-bold text-white">
+                Executed Electronic Contract Ledger ({adminData.signedAgreements?.length || 0})
+              </h3>
+            </div>
+            {(adminData.signedAgreements || []).length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Executed artist upload licenses, producer agreements, and listener consents will appear here with SHA-256 verification hashes.
+              </p>
+            ) : (
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400">
+                    <th className="py-2.5">Agreement & Version</th>
+                    <th className="py-2.5">Signer</th>
+                    <th className="py-2.5">Scope / Splits</th>
+                    <th className="py-2.5">SHA-256 Receipt</th>
+                    <th className="py-2.5 text-right">Accepted</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {(adminData.signedAgreements || []).map((sa) => (
+                    <tr key={sa.id}>
+                      <td className="py-2.5 font-semibold text-white">
+                        {sa.documentSlug} <span className="font-mono text-slate-400">v{sa.documentVersion}</span>
+                      </td>
+                      <td className="py-2.5 text-slate-300">
+                        <div>{sa.signatureText}</div>
+                        <div className="text-[11px] text-slate-500">{sa.signerEmail}</div>
+                      </td>
+                      <td className="py-2.5 text-slate-400">
+                        <div>
+                          {sa.agreementScope}
+                          {sa.trackId ? ` · Track #${sa.trackId}` : ''}
+                        </div>
+                        {sa.royaltySplitSummary && (
+                          <div className="text-[11px] text-slate-500 max-w-[240px] truncate">
+                            {sa.royaltySplitSummary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 font-mono text-[11px] text-emerald-400">
+                        {sa.contentHash.slice(0, 16)}…
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-slate-500 tabular-nums">
+                        {new Date(sa.acceptedAt).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Commercial Sync Licensing Offers & World Premiere Requests */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="console-panel rounded-lg p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Briefcase className="h-4 w-4 text-blue-400" />
+                <h3 className="font-display text-2xl font-bold text-white">
+                  Commercial Sync Offers ({adminData.syncLicensingOffers?.length || 0})
+                </h3>
+              </div>
+              {(adminData.syncLicensingOffers || []).length === 0 ? (
+                <p className="text-xs text-slate-500">No film, game, or commercial sync offers yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(adminData.syncLicensingOffers || []).map((offer) => (
+                    <div
+                      key={offer.id}
+                      className="console-well flex flex-wrap items-center justify-between gap-2 rounded-md p-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-white">
+                          Track #{offer.trackId} · ${offer.offerUsd.toLocaleString()} ({offer.usageType})
+                        </div>
+                        <div className="text-slate-400">
+                          {offer.buyerName} ({offer.buyerEmail}) · {offer.territory}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-blue-300 capitalize">{offer.status}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncOfferAction(offer.id, 'accepted')}
+                          className="tactile-btn-primary rounded-sm px-2 py-1 text-[11px] text-white"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncOfferAction(offer.id, 'declined')}
+                          className="tactile-btn rounded-sm px-2 py-1 text-[11px] text-rose-300"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="console-panel rounded-lg p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Radio className="h-4 w-4 text-violet-400" />
+                <h3 className="font-display text-2xl font-bold text-white">
+                  World Premiere Requests ({adminData.premiereRequests?.length || 0})
+                </h3>
+              </div>
+              {(adminData.premiereRequests || []).length === 0 ? (
+                <p className="text-xs text-slate-500">No artist world premiere requests pending.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(adminData.premiereRequests || []).map((pr) => (
+                    <div
+                      key={pr.id}
+                      className="console-well flex flex-wrap items-center justify-between gap-2 rounded-md p-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-white">
+                          {pr.releaseTitle} — {pr.artistName}
+                        </div>
+                        <div className="text-slate-400">Target Date: {pr.preferredDate}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-violet-300 capitalize">{pr.status}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handlePremiereAction(pr.id, 'scheduled')}
+                          className="tactile-btn-primary rounded-sm px-2 py-1 text-[11px] text-white"
+                        >
+                          Schedule
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePremiereAction(pr.id, 'aired')}
+                          className="tactile-btn rounded-sm px-2 py-1 text-[11px] text-emerald-300"
+                        >
+                          Mark Aired
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Network Inquiries Inbox */}
+          <div className="console-panel rounded-lg p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-blue-400" />
+              <h3 className="font-display text-2xl font-bold text-white">
+                Network Partnerships & Rights Inquiries ({adminData.networkInquiries?.length || 0})
+              </h3>
+            </div>
+            {(adminData.networkInquiries || []).length === 0 ? (
+              <p className="text-xs text-slate-500">No network inquiries logged yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {(adminData.networkInquiries || []).map((inq) => (
+                  <div
+                    key={inq.id}
+                    className="console-well flex flex-wrap items-start justify-between gap-3 rounded-md p-3.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-white">
+                        {inq.topic} — {inq.fullName} ({inq.email})
+                      </div>
+                      <p className="mt-1 text-slate-300">{inq.message}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-mono text-blue-300 capitalize">{inq.status}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleInquiryAction(inq.id, 'reviewed')}
+                        className="tactile-btn rounded-sm px-2.5 py-1 text-[11px] text-slate-200"
+                      >
+                        Reviewed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleInquiryAction(inq.id, 'responded')}
+                        className="tactile-btn-primary rounded-sm px-2.5 py-1 text-[11px] text-white"
+                      >
+                        Responded
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -726,36 +1236,55 @@ export const AdminControlCenter: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {adminData.users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-2.5 font-semibold text-white">{u.displayName}</td>
-                    <td className="py-2.5 font-mono text-slate-400">{u.email}</td>
-                    <td className="py-2.5">
-                      <select
-                        value={u.role}
-                        onChange={(e) => void handleUpdateUser(u.id, { role: e.target.value })}
-                        className="rounded-sm border border-slate-700 bg-[#06080D] px-2 py-1 text-slate-200"
-                      >
-                        <option value="listener">Listener</option>
-                        <option value="artist">Artist</option>
-                        <option value="producer">Producer</option>
-                        <option value="moderator">Moderator</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleUpdateUser(u.id, { suspended: !u.suspended })}
-                        className={`tactile-btn rounded-sm px-3 py-1 text-[11px] ${
-                          u.suspended ? 'text-emerald-400' : 'text-rose-300'
-                        }`}
-                      >
-                        {u.suspended ? 'Restore Account' : 'Suspend'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {adminData.users.map((u) => {
+                  const isProtectedTopAdmin = u.email.toLowerCase() === 'polo1energy@gmail.com';
+                  return (
+                    <tr key={u.id}>
+                      <td className="py-2.5 font-semibold text-white">
+                        <div>{u.displayName}</div>
+                        {isProtectedTopAdmin && (
+                          <div className="text-[10px] font-mono text-amber-300">
+                            Top Admin · Super Admin · Verified Artist
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 font-mono text-slate-400">{u.email}</td>
+                      <td className="py-2.5">
+                        <select
+                          aria-label={`Role for ${u.email}`}
+                          value={u.role}
+                          disabled={isProtectedTopAdmin}
+                          onChange={(e) => void handleUpdateUser(u.id, { role: e.target.value })}
+                          className="rounded-sm border border-slate-700 bg-[#06080D] px-2 py-1 text-slate-200 disabled:opacity-70"
+                        >
+                          <option value="listener">Listener</option>
+                          <option value="artist">Artist</option>
+                          <option value="producer">Producer</option>
+                          <option value="moderator">Moderator</option>
+                          <option value="admin">Admin</option>
+                          <option value="super_admin">Top Admin (Super Admin)</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {isProtectedTopAdmin ? (
+                          <span className="font-mono text-[11px] text-amber-300">
+                            Protected Top Admin
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateUser(u.id, { suspended: !u.suspended })}
+                            className={`tactile-btn rounded-sm px-3 py-1 text-[11px] ${
+                              u.suspended ? 'text-emerald-400' : 'text-rose-300'
+                            }`}
+                          >
+                            {u.suspended ? 'Restore Account' : 'Suspend'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
