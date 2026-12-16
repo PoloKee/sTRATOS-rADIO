@@ -1,6 +1,6 @@
 {
   "name": "Polo Energy AI Radio Platform",
-  "description": "Polo Energy AI Radio Platform — global AI music broadcasting network featuring 46 genre and specialty radio channels, real-time audio visualization, artist applications & music submissions, producer portals, rights management, AI programming engine, and administrative control center.",
+  "description": "Polo Energy AI Radio Platform \u2014 global AI music broadcasting network featuring 46 genre and specialty radio channels, real-time audio visualization, artist applications & music submissions, producer portals, rights management, AI programming engine, and administrative control center.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

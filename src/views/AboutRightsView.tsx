@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import type { LegalDocument, NavSection, SignedAgreement } from '../types/radio';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import { useRadio } from '../context/RadioContext';
-import { POLO_ENERGY_EMAIL } from '../services/gmailService';
+import { POLO_ENERGY_EMAIL } from '../services/emailService';
 import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
 
 interface AboutRightsViewProps {
@@ -64,8 +64,8 @@ function downloadTextFile(filename: string, content: string) {
 }
 
 export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) => {
-  const { firebaseUser, signInWithGoogle } = useAuth();
-  const { queueFormEmailToPoloEnergy } = useGmail();
+  const { currentUser, openSignIn } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useEmail();
   const { data, apiFetch, refreshData, showToast } = useRadio();
 
   const [audienceFilter, setAudienceFilter] = useState<string>('all');
@@ -141,12 +141,12 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
       await queueFormEmailToPoloEnergy({
         formType: 'Executed Legal Contract Signature',
         subject: `[Polo Energy Legal E-Sign] ${activeDoc.title} — ${signedName}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           Document: activeDoc.title,
           Version: activeDoc.version,
           'Signed Legal Name': signedName,
-          'Signer Email': firebaseUser?.email || 'Authenticated User',
+          'Signer Email': currentUser?.email || 'Authenticated User',
         },
       });
     } catch (err: unknown) {
@@ -460,7 +460,7 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
                           SHA-256 Receipt: {activeDocSignedRecord.contentHash}
                         </div>
                       </div>
-                    ) : firebaseUser ? (
+                    ) : currentUser ? (
                       <form
                         onSubmit={handleSignDocument}
                         className="flex flex-col gap-3 sm:flex-row sm:items-end"
@@ -495,7 +495,7 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
                         </span>
                         <button
                           type="button"
-                          onClick={() => void signInWithGoogle()}
+                          onClick={() => void openSignIn()}
                           className="tactile-btn-primary rounded-md px-4 py-2 text-xs font-semibold text-white"
                         >
                           Sign In to Execute
@@ -673,7 +673,7 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
             <div className="font-semibold text-white">
               Sole Owner &amp; Operator: Polo Energy Publishing Group
             </div>
-            <div>Official Operations &amp; Rights Gmail: <span className="font-mono text-blue-300">{POLO_ENERGY_EMAIL}</span></div>
+            <div>Official Operations &amp; Rights Email: <span className="font-mono text-blue-300">{POLO_ENERGY_EMAIL}</span></div>
             <div>All platform forms automatically route copies to {POLO_ENERGY_EMAIL} and persist to SQL.</div>
           </div>
           <div className="flex flex-wrap gap-3 pt-1">

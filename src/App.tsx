@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider } from './context/AuthContext';
-import { GmailProvider } from './context/GmailContext';
+import { EmailProvider } from './context/EmailContext';
 import { RadioProvider, useRadio } from './context/RadioContext';
 import type { NavSection } from './types/radio';
 import { Navbar } from './components/Navbar';
@@ -189,11 +189,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <GmailProvider>
+        <EmailProvider>
           <RadioProvider>
             <PoloEnergyShell />
           </RadioProvider>
-        </GmailProvider>
+        </EmailProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

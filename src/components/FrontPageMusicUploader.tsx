@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import type { FrontpageUpload, Track } from '../types/radio';
-import { POLO_ENERGY_EMAIL } from '../services/gmailService';
+import { POLO_ENERGY_EMAIL } from '../services/emailService';
 
 function parseYouTubeId(url: string): string | null {
   const trimmed = url.trim();
@@ -40,8 +40,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export const FrontPageMusicUploader: React.FC = () => {
   const { data, apiFetch, refreshData, playTrack, togglePlayPause, currentTrack, isPlaying, showToast } =
     useRadio();
-  const { firebaseUser } = useAuth();
-  const { queueFormEmailToPoloEnergy } = useGmail();
+  const { currentUser } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useEmail();
 
   const [title, setTitle] = useState('');
   const [artistName, setArtistName] = useState('');
@@ -201,7 +201,7 @@ export const FrontPageMusicUploader: React.FC = () => {
           visualType,
           coverImageUrl: finalImage,
           youtubeUrl: visualType === 'youtube' ? youtubeUrl.trim() : null,
-          submittedByEmail: submitterEmail.trim() || firebaseUser?.email || '',
+          submittedByEmail: submitterEmail.trim() || currentUser?.email || '',
         }),
       });
 
@@ -214,7 +214,7 @@ export const FrontPageMusicUploader: React.FC = () => {
       await queueFormEmailToPoloEnergy({
         formType: 'Front-Page Music & Visual Upload',
         subject: `[Polo Energy Front-Page Upload] "${res.upload.title}" by ${res.upload.artistName}`,
-        senderEmail: submitterEmail.trim() || firebaseUser?.email || null,
+        senderEmail: submitterEmail.trim() || currentUser?.email || null,
         fields: {
           'Track Title': res.upload.title,
           'Artist Name': res.upload.artistName,
@@ -224,7 +224,7 @@ export const FrontPageMusicUploader: React.FC = () => {
           'YouTube Link': res.upload.youtubeUrl || 'None',
           'Audio Stream Hosted At': res.upload.audioUrl || 'Broadcast Synth Fallback / YouTube Audio',
           Description: res.upload.description || 'None provided',
-          'Submitter Email': submitterEmail.trim() || firebaseUser?.email || 'Guest',
+          'Submitter Email': submitterEmail.trim() || currentUser?.email || 'Guest',
         },
       });
 
@@ -250,7 +250,7 @@ export const FrontPageMusicUploader: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-400">
-            Front-Page Direct Broadcast Console · SQL + Gmail Connected
+            Front-Page Direct Broadcast Console · SQL Connected
           </div>
           <h2 className="mt-1 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Upload &amp; Play Music on the Front Page
@@ -474,12 +474,12 @@ export const FrontPageMusicUploader: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-300">Your Email (for Gmail receipt)</label>
+              <label className="text-xs font-medium text-slate-300">Your Email (for receipt)</label>
               <input
                 type="email"
                 value={submitterEmail}
                 onChange={(e) => setSubmitterEmail(e.target.value)}
-                placeholder={firebaseUser?.email || 'artist@example.com'}
+                placeholder={currentUser?.email || 'artist@example.com'}
                 className="console-well w-full rounded-md px-3 py-2 text-xs text-white placeholder:text-slate-500"
               />
             </div>
@@ -536,7 +536,7 @@ export const FrontPageMusicUploader: React.FC = () => {
           <div className="flex items-center justify-between text-[11px] text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <Mail className="h-3.5 w-3.5 text-blue-400" />
-              Form copy routes via Gmail to {POLO_ENERGY_EMAIL}
+              Form copy is logged to SQL and emailed (when SMTP is configured) to {POLO_ENERGY_EMAIL}
             </span>
             <span className="font-mono text-slate-500">SQL Backed</span>
           </div>

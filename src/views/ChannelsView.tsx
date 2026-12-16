@@ -13,7 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import { useRadio } from '../context/RadioContext';
 import type { NavSection, Station } from '../types/radio';
 import { StudioArtwork } from '../components/StudioArtwork';
@@ -29,8 +29,8 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
   initialStationId,
   onNavigate,
 }) => {
-  const { firebaseUser, signInWithGoogle } = useAuth();
-  const { queueFormEmailToPoloEnergy } = useGmail();
+  const { currentUser, openSignIn } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useEmail();
   const {
     data,
     currentStation,
@@ -155,13 +155,13 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Listener Track Review',
         subject: `[Polo Energy Review] ${reviewRating}/5 Stars — "${activeFeatureTrack.title}"`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           Track: activeFeatureTrack.title,
           Artist: activeFeatureTrack.artistName,
           Rating: `${reviewRating} / 5`,
           Review: reviewText,
-          Reviewer: firebaseUser?.displayName || firebaseUser?.email || 'Authenticated Listener',
+          Reviewer: currentUser?.displayName || currentUser?.email || 'Authenticated Listener',
         },
       });
     } catch (err: unknown) {
@@ -628,7 +628,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                   )}
                 </div>
 
-                {firebaseUser ? (
+                {currentUser ? (
                   <form onSubmit={handlePostReview} className="flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Track rating"
@@ -662,10 +662,10 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => void signInWithGoogle()}
+                    onClick={() => void openSignIn()}
                     className="text-xs font-medium text-blue-400 hover:text-blue-300"
                   >
-                    Sign in with Google to rate and review broadcasting tracks
+                    Sign in to rate and review broadcasting tracks
                   </button>
                 )}
               </div>

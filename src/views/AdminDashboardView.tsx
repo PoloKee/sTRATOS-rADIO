@@ -116,7 +116,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   initialTab,
   onNavigate,
 }) => {
-  const { firebaseUser, authReady, signInWithGoogle } = useAuth();
+  const { currentUser, authReady, openSignIn } = useAuth();
   const { data: radioData, apiFetch, refreshData, showToast, tuneStation } = useRadio();
 
   const parsedInit = useMemo(() => parseInitialTab(initialTab), [initialTab]);
@@ -136,7 +136,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [parsedInit]);
 
   const loadAdminOverview = useCallback(async () => {
-    if (!firebaseUser) {
+    if (!currentUser) {
       setLoading(false);
       return;
     }
@@ -154,7 +154,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [apiFetch, firebaseUser]);
+  }, [apiFetch, currentUser]);
 
   useEffect(() => {
     if (authReady) {
@@ -163,12 +163,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }, [authReady, loadAdminOverview]);
 
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady || !currentUser) return;
     const unsub = subscribeToAllArtistApplications((rows) => {
       setArtistApps(rows);
     });
     return () => unsub();
-  }, [authReady, firebaseUser]);
+  }, [authReady, currentUser]);
 
   const handleRefreshAll = useCallback(async () => {
     await Promise.all([loadAdminOverview(), refreshData()]);
@@ -251,7 +251,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   // Sign-In Gate
-  if (authReady && !firebaseUser) {
+  if (authReady && !currentUser) {
     return (
       <div className="mx-auto max-w-xl px-5 py-20">
         <div className="console-panel-double rounded-lg p-8 text-center space-y-5">
@@ -262,11 +262,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             Polo Energy Full-Site Admin Dashboard
           </h1>
           <p className="text-sm text-slate-400">
-            Sign in with your administrator Google account to edit every page, manage stations via the Field Registry &amp; Template Editor, control Front Page promotions, and manage all registered artists.
+            Sign in with your administrator account to edit every page, manage stations via the Field Registry &amp; Template Editor, control Front Page promotions, and manage all registered artists.
           </p>
           <button
             type="button"
-            onClick={() => void signInWithGoogle()}
+            onClick={() => void openSignIn()}
             className="tactile-btn-primary inline-flex items-center gap-2 rounded-md px-6 py-3 text-xs font-semibold text-white"
           >
             <LogIn className="h-4 w-4" />
@@ -303,7 +303,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </p>
           <div className="console-well rounded-md p-3.5 text-xs text-slate-400">
             Signed in as:{' '}
-            <span className="font-mono text-slate-200">{firebaseUser?.email}</span> (Role:{' '}
+            <span className="font-mono text-slate-200">{currentUser?.email}</span> (Role:{' '}
             <span className="font-mono capitalize text-amber-300">
               {radioData?.user?.role || 'listener'}
             </span>)
@@ -397,7 +397,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Site-Wide CMS
               </div>
               <div className="truncate font-mono text-[11px] text-slate-400">
-                {firebaseUser?.email}
+                {currentUser?.email}
               </div>
               {radioData?.user?.role === 'super_admin' && (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-sm border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[11px] text-amber-200">

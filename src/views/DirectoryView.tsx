@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import type { Artist, Producer, Station, Track } from '../types/radio';
 import { StudioArtwork } from '../components/StudioArtwork';
 import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
@@ -49,8 +49,8 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     showToast,
     refreshData,
   } = useRadio();
-  const { firebaseUser, signInWithGoogle } = useAuth();
-  const { queueFormEmailToPoloEnergy } = useGmail();
+  const { currentUser, openSignIn } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useEmail();
   const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
 
   const [tab, setTab] = useState<'artists' | 'producers' | 'discover' | 'videos'>(
@@ -133,9 +133,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const handleSendCollab = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProducer) return;
-    if (!firebaseUser) {
+    if (!currentUser) {
       showToast('Sign in to send producer collaboration requests.');
-      await signInWithGoogle();
+      await openSignIn();
       return;
     }
     setCollabSubmitting(true);
@@ -159,13 +159,13 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Producer Collaboration Inquiry',
         subject: `[Polo Energy Collab] "${projTitle}" for Producer ${activeProducer.name}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           Producer: activeProducer.name,
           'Project Title': projTitle,
           'Budget / Split Tier': projBudget,
           Message: projMsg,
-          'Sender Email': firebaseUser?.email || 'Authenticated Creator',
+          'Sender Email': currentUser?.email || 'Authenticated Creator',
         },
       });
     } catch (err: unknown) {
@@ -577,7 +577,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       {/* TAB 3: AI MUSIC DISCOVERY ENGINE */}
       {tab === 'discover' && (
         <div className="space-y-8">
-          {/* Interactive Ollama (qwen3.5) AI Discovery Console */}
+          {/* Interactive Ollama (llama3.2) AI Discovery Console */}
           <div className="console-panel-double rounded-lg p-6">
             <div className="flex items-center gap-2 text-xs font-medium text-blue-400">
               <Sparkles className="h-4 w-4" />

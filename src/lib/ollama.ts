@@ -1,15 +1,16 @@
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
-export const DEFAULT_OLLAMA_MODEL = 'qwen3.5';
+// Llama via a local Ollama server. OLLAMA_BASE_URL / OLLAMA_MODEL override;
+// no API key is used or required.
+export const DEFAULT_OLLAMA_MODEL = 'llama3.2';
 
 function getOllamaConfig() {
   const baseUrl = (process.env.OLLAMA_BASE_URL || DEFAULT_OLLAMA_BASE_URL).trim().replace(/\/+$/, '');
   const model = (process.env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL).trim();
-  const apiKey = process.env.OLLAMA_API_KEY?.trim() || '';
-  return { baseUrl, model, apiKey };
+  return { baseUrl, model };
 }
 
 function extractJsonText(raw: string): string {
-  // Strip optional Qwen <think>...</think> reasoning blocks and markdown fences
+  // Strip optional <think>...</think> reasoning blocks and markdown fences
   const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const fencedMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fencedMatch?.[1]) {
@@ -36,15 +37,12 @@ async function callOllamaJson<T>(
   userPrompt: string,
   jsonSchema: Record<string, unknown>,
 ): Promise<T> {
-  const { baseUrl, model, apiKey } = getOllamaConfig();
+  const { baseUrl, model } = getOllamaConfig();
   const endpoint = `${baseUrl}/api/chat`;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
 
   let response: Response;
   try {
@@ -64,7 +62,7 @@ async function callOllamaJson<T>(
   } catch (err: unknown) {
     const detail = err instanceof Error ? err.message : 'Connection refused';
     throw new Error(
-      `Unable to reach Ollama server at ${baseUrl} for model "${model}" (${detail}). Ensure Ollama is running with "${model}" pulled or configure OLLAMA_BASE_URL in Settings > Secrets.`,
+      `Unable to reach Ollama server at ${baseUrl} for model "${model}" (${detail}). Ensure Ollama is running with "${model}" pulled or set OLLAMA_BASE_URL in the server environment.`,
     );
   }
 
@@ -355,9 +353,9 @@ export async function runSelfTaughtAssistant(
           .join('\n')
       : 'New conversation session.';
 
-  const systemPrompt = `You are the Self-Taught AI Studio Guide & Operations Assistant for Polo Energy AI Radio Platform, running on Ollama (${process.env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL}).
+  const systemPrompt = `You are the Self-Taught Studio Guide & Operations Assistant for Polo Energy AI Radio Platform, running on Ollama (${process.env.OLLAMA_MODEL || DEFAULT_OLLAMA_MODEL}).
 Owner & Operator: Polo Energy Publishing Group is the sole owner and operator of the site.
-All website forms are saved in PostgreSQL SQL and delivered via Gmail to POLO1ENERGY@GMAIL.COM.
+All website forms are saved in PostgreSQL SQL and emailed over SMTP (when configured) to POLO1ENERGY@GMAIL.COM.
 You help artists, producers, listeners, and broadcast operators understand every picture, feature, front-page upload workflow (audio + visual picture or YouTube video link), SQL database setup, server deployment, actual artist audio playback, and Ollama broadcasting network setup.
 You continuously learn as you go: whenever the user shares a new instruction, correction, workflow rule, artist detail, or reusable answer, set shouldLearn=true and distill a concise, accurate learnedFact that will be stored permanently in the SQL Knowledge Base for future conversations. If nothing new should be stored, set shouldLearn=false and leave learnedFact empty.
 Always respond strictly with valid JSON matching the requested schema.`;

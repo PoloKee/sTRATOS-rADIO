@@ -21,7 +21,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import { useRadio } from '../context/RadioContext';
 import type { SignedAgreement } from '../types/radio';
 import { AdminControlCenter } from '../components/AdminControlCenter';
@@ -334,8 +334,8 @@ interface TrackAnalysisResponse {
 }
 
 export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener' }) => {
-  const { firebaseUser, authReady, authLoading, signInWithGoogle, logout } = useAuth();
-  const { queueFormEmailToPoloEnergy } = useGmail();
+  const { currentUser, authReady, authLoading, openSignIn, logout } = useAuth();
+  const { queueFormEmailToPoloEnergy } = useEmail();
   const { data, apiFetch, refreshData, playTrack, tuneStation, showToast } = useRadio();
 
   const [portalTab, setPortalTab] = useState<'listener' | 'artist' | 'producer' | 'admin'>(
@@ -345,16 +345,16 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
   );
   const [artistSubTab, setArtistSubTab] = useState<'apply' | 'submit'>('apply');
 
-  // Real-time Firestore records for the signed-in artist
+  // PostgreSQL portal records for the signed-in artist
   const [artistApps, setArtistApps] = useState<ArtistApplicationRecord[]>([]);
-  const [firestoreSubmissions, setFirestoreSubmissions] = useState<MusicSubmissionRecord[]>([]);
+  const [portalSubmissions, setPortalSubmissions] = useState<MusicSubmissionRecord[]>([]);
 
   // Listener custom playlist state
   const [playlistName, setPlaylistName] = useState('');
   const [playlistDesc, setPlaylistDesc] = useState('');
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
 
-  // Artist application & registration state (Firestore + Directory + Membership Contract)
+  // Artist application & registration state (PostgreSQL + Directory + Membership Contract)
   const [artName, setArtName] = useState('');
   const [artLegalName, setArtLegalName] = useState('');
   const [artGenres, setArtGenres] = useState('Electronic, Synth-Pop');
@@ -407,7 +407,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
   // Quick account-level contract signing (Listener / Producer)
   const [quickSigningSlug, setQuickSigningSlug] = useState<string | null>(null);
 
-  // Ollama (qwen3.5) AI Pre-Submission Analysis state
+  // Ollama (llama3.2) AI Pre-Submission Analysis state
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<TrackAnalysisResponse | null>(null);
   const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
@@ -427,22 +427,22 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
     data?.user?.role === 'moderator';
 
   useEffect(() => {
-    if (!authReady || !firebaseUser) {
+    if (!authReady || !currentUser) {
       setArtistApps([]);
-      setFirestoreSubmissions([]);
+      setPortalSubmissions([]);
       return;
     }
-    const unsubApps = subscribeToMyArtistApplications(firebaseUser.uid, (rows) => {
+    const unsubApps = subscribeToMyArtistApplications(currentUser.uid, (rows) => {
       setArtistApps(rows);
     });
-    const unsubSubs = subscribeToMyMusicSubmissions(firebaseUser.uid, (rows) => {
-      setFirestoreSubmissions(rows);
+    const unsubSubs = subscribeToMyMusicSubmissions(currentUser.uid, (rows) => {
+      setPortalSubmissions(rows);
     });
     return () => {
       unsubApps();
       unsubSubs();
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, currentUser]);
 
   const uploadContractDoc = useMemo(
     () => (data?.legalDocuments || []).find((d) => d.slug === 'artist-music-upload-contract') || null,
@@ -648,7 +648,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
     slug: string,
     scope: 'account' | 'producer_portfolio' = 'account',
   ) => {
-    const signer = data?.user?.displayName || firebaseUser?.displayName || firebaseUser?.email || 'Member';
+    const signer = data?.user?.displayName || currentUser?.displayName || currentUser?.email || 'Member';
     setQuickSigningSlug(slug);
     try {
       await apiFetch('/api/legal/sign', {
@@ -757,7 +757,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
       await queueFormEmailToPoloEnergy({
         formType: 'Artist Music Submission & License Contract',
         subject: `[Polo Energy Music Submission] "${submittedTitle}" by ${effectiveArtist}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           'Submission Reference': result.submissionId,
           'Track Title': submittedTitle,
@@ -767,7 +767,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
           'Submission Status': status,
           'Legal Signature': submittedSignature,
           'Contract SHA-256': result.contractHash,
-          'Submitter Email': firebaseUser?.email || 'Authenticated Creator',
+          'Submitter Email': currentUser?.email || 'Authenticated Creator',
         },
       });
     } catch (err: unknown) {
@@ -826,7 +826,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
       await queueFormEmailToPoloEnergy({
         formType: 'Artist Application & Registration',
         subject: `[Polo Energy Artist Application] ${stageNameVal} (${genresVal})`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           'Application ID': applicationId,
           'Stage Name': stageNameVal,
@@ -837,7 +837,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
           'Portfolio URL': portfolioVal || 'None',
           Biography: bioVal,
           'Signed Legal Name': sigVal,
-          'Account Email': firebaseUser?.email || 'Authenticated Artist',
+          'Account Email': currentUser?.email || 'Authenticated Artist',
         },
       });
     } catch (err: unknown) {
@@ -875,7 +875,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
       await queueFormEmailToPoloEnergy({
         formType: 'Producer Portfolio Registration',
         subject: `[Polo Energy Producer Registration] ${prodNameVal}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: currentUser?.email || null,
         fields: {
           'Producer Name': prodNameVal,
           Specialties: prodSpecVal,
@@ -883,7 +883,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
           Region: prodRegionVal,
           Biography: prodBioVal,
           'Open For Collaborations': prodOpen ? 'Yes' : 'No',
-          'Account Email': firebaseUser?.email || 'Authenticated Producer',
+          'Account Email': currentUser?.email || 'Authenticated Producer',
         },
       });
     } catch (err: unknown) {
@@ -928,7 +928,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
   const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
 
   // Sign-In Gate when not authenticated
-  if (!firebaseUser) {
+  if (!currentUser) {
     return (
       <div className="mx-auto max-w-[920px] px-5 py-16 pb-28 sm:px-8">
         <div className="console-panel-double rounded-lg p-8 sm:p-12 text-center space-y-5">
@@ -939,16 +939,16 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
             Sign In to {cms.brandName}
           </h1>
           <p className="mx-auto max-w-xl text-sm leading-relaxed text-slate-300">
-            Sign in with Google to save stations and custom playlists, register verified Artist or Producer profiles, upload masters with rights documentation, track radio airplay, and access the Administrator Control Center.
+            Sign in to save stations and custom playlists, register verified Artist or Producer profiles, upload masters with rights documentation, track radio airplay, and access the Administrator Control Center.
           </p>
           <div className="pt-2">
             <button
               type="button"
               disabled={authLoading}
-              onClick={() => void signInWithGoogle()}
+              onClick={() => void openSignIn()}
               className="tactile-btn-primary inline-flex items-center justify-center rounded-md px-7 py-3 text-sm font-semibold text-white disabled:opacity-60"
             >
-              {authLoading ? 'Authenticating...' : 'Continue with Google Sign-In'}
+              {authLoading ? 'Authenticating...' : 'Sign In or Create Account'}
             </button>
           </div>
         </div>
@@ -962,7 +962,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-xs font-medium text-blue-400">
-            {cms.portalsPageEyebrow} · {data?.user?.email || firebaseUser.email} · Role:{' '}
+            {cms.portalsPageEyebrow} · {data?.user?.email || currentUser.email} · Role:{' '}
             <span className="capitalize">
               {data?.user?.role === 'super_admin'
                 ? 'Top Admin (Super Admin) · Verified Artist'
@@ -2100,7 +2100,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
 
             {/* Right Column: Live Artist Applications, Music Submissions & Certificates */}
             <div className="space-y-6 lg:col-span-5">
-              {/* Real-time Firestore Artist Applications */}
+              {/* Artist Applications (PostgreSQL) */}
               <div className="console-panel rounded-lg p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -2155,13 +2155,13 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
                 </div>
               </div>
 
-              {/* Real-time Firestore + Broadcast Track Submissions */}
+              {/* Portal + Broadcast Track Submissions */}
               <div className="console-panel rounded-lg p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Disc3 className="h-4 w-4 text-blue-400" />
                     <h3 className="font-display text-2xl font-bold text-white">
-                      Your Music Submissions ({Math.max(firestoreSubmissions.length, mySubmissions.length)})
+                      Your Music Submissions ({Math.max(portalSubmissions.length, mySubmissions.length)})
                     </h3>
                   </div>
                   <button
@@ -2173,7 +2173,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
                   </button>
                 </div>
                 <div className="mt-3 space-y-2.5">
-                  {firestoreSubmissions.map((sub) => (
+                  {portalSubmissions.map((sub) => (
                     <div key={sub.id} className="console-well rounded-md p-3.5 text-xs space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">{sub.title}</span>
@@ -2194,7 +2194,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
                       )}
                     </div>
                   ))}
-                  {firestoreSubmissions.length === 0 &&
+                  {portalSubmissions.length === 0 &&
                     mySubmissions.map((tr) => (
                       <div key={tr.id} className="console-well rounded-md p-3.5 text-xs space-y-1">
                         <div className="flex items-center justify-between gap-2">
@@ -2214,7 +2214,7 @@ export const PortalsView: React.FC<PortalsViewProps> = ({ initialTab = 'listener
                         )}
                       </div>
                     ))}
-                  {firestoreSubmissions.length === 0 && mySubmissions.length === 0 && (
+                  {portalSubmissions.length === 0 && mySubmissions.length === 0 && (
                     <p className="text-xs text-slate-500">
                       Tracks you submit appear here in real time with review status, SHA-256 contract verification, and airplay performance.
                     </p>

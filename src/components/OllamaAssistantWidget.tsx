@@ -56,7 +56,7 @@ export const OllamaAssistantWidget: React.FC<OllamaAssistantWidgetProps> = ({
       id: 'welcome',
       role: 'assistant',
       content:
-        'Welcome to the Polo Energy AI Radio Platform Self-Taught Ollama Assistant (qwen3.5). Ask me about any picture or feature in this software, how to upload music & YouTube videos to the front page, how to set up your SQL server or Ollama broadcasting network, or teach me new studio rules—I store learned insights permanently in PostgreSQL SQL as we talk.',
+        'Welcome to the Polo Energy AI Radio Platform Self-Taught Ollama Assistant (llama3.2). Ask me about any picture or feature in this software, how to upload music & YouTube videos to the front page, how to set up your SQL server or Ollama broadcasting network, or teach me new studio rules—I store learned insights permanently in PostgreSQL SQL as we talk.',
       suggestedFollowUps: STARTER_PROMPTS.slice(0, 3),
     },
   ]);
@@ -156,7 +156,7 @@ export const OllamaAssistantWidget: React.FC<OllamaAssistantWidgetProps> = ({
       const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to reach Ollama model (qwen3.5). Check OLLAMA_BASE_URL in Settings > Secrets.';
+          : 'Unable to reach Ollama model (llama3.2). Check OLLAMA_BASE_URL in the server environment.';
       setMessages((prev) => [
         ...prev,
         {
@@ -223,7 +223,7 @@ export const OllamaAssistantWidget: React.FC<OllamaAssistantWidgetProps> = ({
           className="tactile-btn-primary fixed bottom-24 right-5 z-50 inline-flex items-center gap-2.5 rounded-md px-4 py-3 text-xs font-semibold text-white shadow-2xl"
         >
           <Bot className="h-4 w-4" />
-          <span>AI Guide · Ollama qwen3.5</span>
+          <span>AI Guide · Ollama llama3.2</span>
           <span className="rounded-xs bg-black/30 px-1.5 py-0.5 font-mono text-[10px] text-blue-200 tabular-nums">
             {memoryCount} mem
           </span>
@@ -247,7 +247,7 @@ export const OllamaAssistantWidget: React.FC<OllamaAssistantWidgetProps> = ({
                   Polo Energy Self-Taught AI
                 </div>
                 <div className="truncate font-mono text-[10px] text-slate-400">
-                  Ollama qwen3.5 · {memoryCount} SQL Memories
+                  Ollama llama3.2 · {memoryCount} SQL Memories
                 </div>
               </div>
             </div>
@@ -395,7 +395,7 @@ export const OllamaAssistantWidget: React.FC<OllamaAssistantWidgetProps> = ({
 
                 {sending && (
                   <div className="text-xs font-mono text-blue-400 animate-pulse">
-                    Querying Ollama qwen3.5 + SQL Memory...
+                    Querying Ollama llama3.2 + SQL Memory...
                   </div>
                 )}
               </div>

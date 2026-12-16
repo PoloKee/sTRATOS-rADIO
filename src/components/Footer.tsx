@@ -1,9 +1,9 @@
 import React from 'react';
 import { Mail, Shield } from 'lucide-react';
 import type { NavSection } from '../types/radio';
-import { useGmail } from '../context/GmailContext';
+import { useEmail } from '../context/EmailContext';
 import { useRadio } from '../context/RadioContext';
-import { POLO_ENERGY_EMAIL } from '../services/gmailService';
+import { POLO_ENERGY_EMAIL } from '../services/emailService';
 import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
 
 interface FooterProps {
@@ -11,7 +11,7 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
-  const { openDirectEmailComposer } = useGmail();
+  const { openDirectEmailComposer } = useEmail();
   const { data } = useRadio();
   const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
 

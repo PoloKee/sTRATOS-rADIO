@@ -79,7 +79,7 @@ interface AiScheduleResult {
 }
 
 export const AdminControlCenter: React.FC = () => {
-  const { firebaseUser, authReady } = useAuth();
+  const { currentUser, authReady } = useAuth();
   const { apiFetch, refreshData, showToast, playTrack, tuneStation } = useRadio();
   const [adminData, setAdminData] = useState<AdminOverviewData | null>(null);
   const [artistApplications, setArtistApplications] = useState<ArtistApplicationRecord[]>([]);
@@ -131,12 +131,12 @@ export const AdminControlCenter: React.FC = () => {
   }, [loadOverview]);
 
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady || !currentUser) return;
     const unsub = subscribeToAllArtistApplications((rows) => {
       setArtistApplications(rows);
     });
     return () => unsub();
-  }, [authReady, firebaseUser]);
+  }, [authReady, currentUser]);
 
   const handleReviewArtistApplication = async (
     applicationId: string,
@@ -1237,14 +1237,14 @@ export const AdminControlCenter: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {adminData.users.map((u) => {
-                  const isProtectedTopAdmin = u.email.toLowerCase() === 'polo1energy@gmail.com';
+                  const isProtectedTopAdmin = u.role === 'super_admin';
                   return (
                     <tr key={u.id}>
                       <td className="py-2.5 font-semibold text-white">
                         <div>{u.displayName}</div>
                         {isProtectedTopAdmin && (
                           <div className="text-[10px] font-mono text-amber-300">
-                            Top Admin · Super Admin · Verified Artist
+                            Top Admin · Super Admin
                           </div>
                         )}
                       </td>

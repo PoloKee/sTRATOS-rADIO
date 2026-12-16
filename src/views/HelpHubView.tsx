@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
-import { useGmail } from '../context/GmailContext';
-import { POLO_ENERGY_EMAIL } from '../services/gmailService';
+import { useEmail } from '../context/EmailContext';
+import { POLO_ENERGY_EMAIL } from '../services/emailService';
 import type { NavSection } from '../types/radio';
 import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults';
 
@@ -129,8 +129,8 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
   onOpenAssistant,
 }) => {
   const { data, apiFetch, showToast } = useRadio();
-  const { firebaseUser } = useAuth();
-  const { queueFormEmailToPoloEnergy, openDirectEmailComposer } = useGmail();
+  const { currentUser } = useAuth();
+  const { queueFormEmailToPoloEnergy, openDirectEmailComposer } = useEmail();
 
   const [activeTab, setActiveTab] = useState<
     'pictures' | 'server' | 'audio' | 'ollama' | 'contact'
@@ -144,8 +144,8 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
   );
 
   // HelpHub Support Form state (routed to SQL + POLO1ENERGY@GMAIL.COM)
-  const [supportName, setSupportName] = useState(firebaseUser?.displayName || '');
-  const [supportEmail, setSupportEmail] = useState(firebaseUser?.email || '');
+  const [supportName, setSupportName] = useState(currentUser?.displayName || '');
+  const [supportEmail, setSupportEmail] = useState(currentUser?.email || '');
   const [supportTopic, setSupportTopic] = useState('Platform HelpHub & Feature Question');
   const [supportMessage, setSupportMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -166,7 +166,7 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
         }),
       });
       setSubmitted(true);
-      showToast('Support ticket logged in SQL. Confirm Gmail delivery to POLO1ENERGY@GMAIL.COM.');
+      showToast('Support ticket logged in SQL. Confirm email delivery to POLO1ENERGY@GMAIL.COM.');
       await queueFormEmailToPoloEnergy({
         formType: 'HelpHub Support & Technical Inquiry',
         subject: `[Polo Energy HelpHub] ${supportTopic} — ${supportName.trim()}`,
@@ -235,7 +235,7 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
             { id: 'server', label: 'SQL Server Setup', icon: Server },
             { id: 'audio', label: 'Playing Actual Artist Music', icon: Music },
             { id: 'ollama', label: 'Ollama Broadcast Network Setup', icon: Radio },
-            { id: 'contact', label: 'Gmail Support Desk', icon: Mail },
+            { id: 'contact', label: 'Email Support Desk', icon: Mail },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -332,9 +332,9 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
                 </p>
               </div>
               <div className="console-well rounded-md p-4 space-y-1.5">
-                <div className="font-semibold text-amber-400">4. Gmail Form Dispatch Confirmation</div>
+                <div className="font-semibold text-amber-400">4. Email Form Dispatch Confirmation</div>
                 <p className="text-slate-300 leading-relaxed">
-                  Every form submitted across the platform is saved to PostgreSQL SQL and opens a confirmation modal to email the submission directly to {POLO_ENERGY_EMAIL} via Gmail.
+                  Every form submitted across the platform is saved to PostgreSQL SQL and opens a confirmation modal to email the submission directly to {POLO_ENERGY_EMAIL} by email (when SMTP is configured).
                 </p>
               </div>
             </div>
@@ -374,8 +374,14 @@ SQL_ADMIN_PASSWORD=your_secure_sql_password
 
 # Ollama AI Model Configuration
 OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=qwen3.5
-OLLAMA_API_KEY=`}
+OLLAMA_MODEL=llama3.2
+# No AI API key: Llama runs on your own Ollama server
+
+# Accounts (email + password) and form email
+AUTH_SECRET=<long-random-secret-at-least-32-chars>
+ADMIN_BOOTSTRAP_TOKEN=<one-time-first-admin-setup-code>
+SMTP_HOST=<optional-smtp-host>
+SMTP_FROM=<optional-from-address>`}
               />
 
               <CodeBlock
@@ -402,8 +408,8 @@ npm start`}
                 <li>GET /api/bootstrap — Loads all 46 stations, artists, tracks &amp; front-page uploads</li>
                 <li>POST /api/frontpage-uploads — Uploads real audio + picture/YouTube to SQL</li>
                 <li>POST /api/artists &amp; POST /api/tracks — Registers artists &amp; rights-cleared masters</li>
-                <li>POST /api/email-dispatches — Logs Gmail deliveries to POLO1ENERGY@GMAIL.COM</li>
-                <li>POST /api/ai/assistant/chat — Self-taught Ollama qwen3.5 + SQL memory loop</li>
+                <li>POST /api/email-dispatches — Logs form email dispatches to POLO1ENERGY@GMAIL.COM</li>
+                <li>POST /api/ai/assistant/chat — Self-taught Ollama llama3.2 + SQL memory loop</li>
                 <li>POST /api/ai/assistant/teach — Saves custom rules to SQL assistant_knowledge</li>
               </ul>
             </div>
@@ -448,7 +454,7 @@ npm start`}
                   Method 2: Cloud CDN / S3 / R2 Hosting
                 </div>
                 <p className="text-slate-300 leading-relaxed">
-                  For millions of listeners, store mastered MP3 (320kbps) or AAC files in Cloudflare R2, AWS S3, or Google Cloud Storage. Enable CORS (`Access-Control-Allow-Origin: *`) so the Web Audio visualizer can analyze frequencies without browser CORS blocks, then paste the HTTPS URL into the track submission form.
+                  For millions of listeners, store mastered MP3 (320kbps) or AAC files in Cloudflare R2 or S3-compatible storage. Enable CORS (`Access-Control-Allow-Origin: *`) so the Web Audio visualizer can analyze frequencies without browser CORS blocks, then paste the HTTPS URL into the track submission form.
                 </p>
               </div>
 
@@ -480,26 +486,26 @@ Expose-Headers: Content-Length, Content-Range`}
           <div className="console-panel-double rounded-lg p-6 space-y-5">
             <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-wider">
               <Terminal className="h-4 w-4" />
-              <span>Autonomous AI Radio Operations · Ollama qwen3.5</span>
+              <span>Autonomous AI Radio Operations · Ollama llama3.2</span>
             </div>
             <h2 className="font-display text-3xl font-bold text-white">
               How to Set Up Polo Energy as a Broadcasting Network on Ollama
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Every AI capability on Polo Energy AI Radio Platform—including the Self-Taught AI Assistant, 6-slot AI DJ Programming Scheduler, Track Submission Rights &amp; Genre Vetting, and Listener Mood Discovery—runs on your Ollama `qwen3.5` model server.
+              Every AI capability on Polo Energy AI Radio Platform—including the Self-Taught AI Assistant, 6-slot AI DJ Programming Scheduler, Track Submission Rights &amp; Genre Vetting, and Listener Mood Discovery—runs on your Ollama `llama3.2` model server.
             </p>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <CodeBlock
-                title="Step 1: Install Ollama & Pull qwen3.5 Model"
+                title="Step 1: Install Ollama & Pull llama3.2 Model"
                 code={`# macOS / Linux installation
 curl -fsSL https://ollama.com/install.sh | sh
 
-# Pull the Qwen 3.5 model used by Polo Energy AI Radio Platform
-ollama pull qwen3.5
+# Pull the Llama 3.2 model used by Polo Energy AI Radio Platform
+ollama pull llama3.2
 
 # Verify the model responds cleanly
-ollama run qwen3.5 "Confirm Polo Energy AI Radio readiness."`}
+ollama run llama3.2 "Confirm Polo Energy AI Radio readiness."`}
               />
 
               <CodeBlock
@@ -522,10 +528,10 @@ curl http://127.0.0.1:11434/api/tags`}
 cloudflared tunnel --url http://127.0.0.1:11434
 
 # Copy the generated https://xxxx.trycloudflare.com URL (or your custom domain)
-# Then set these environment variables in Settings > Secrets (or .env):
+# Then set these environment variables in the server environment (.env):
 OLLAMA_BASE_URL="https://ollama.yourdomain.com"
-OLLAMA_MODEL="qwen3.5"
-OLLAMA_API_KEY="optional_bearer_token_if_protected_by_caddy_or_nginx"`}
+OLLAMA_MODEL="llama3.2"
+# No API key needed. Keep the tunnel private to this app.`}
             />
 
             <div className="console-well rounded-md p-4 space-y-2 text-xs text-slate-300">
@@ -534,7 +540,7 @@ OLLAMA_API_KEY="optional_bearer_token_if_protected_by_caddy_or_nginx"`}
               </div>
               <ol className="list-decimal pl-5 space-y-1.5">
                 <li>Artists apply and upload cleared tracks via the Front Page Uploader or Artist Portal (auto-emailed to {POLO_ENERGY_EMAIL}).</li>
-                <li>In the Admin Control Center, click <strong>AI Station Programming</strong> to have Ollama `qwen3.5` build balanced 6-slot broadcast blocks enforcing 60% established / 40% emerging rotation and zero back-to-back artist repeats.</li>
+                <li>In the Admin Control Center, click <strong>AI Station Programming</strong> to have Ollama `llama3.2` build balanced 6-slot broadcast blocks enforcing 60% established / 40% emerging rotation and zero back-to-back artist repeats.</li>
                 <li>Teach the <strong>Self-Taught Ollama AI Assistant</strong> your custom station rules, DJ script tone, and broadcast schedule guidelines—it stores every learned rule in PostgreSQL `assistant_knowledge` so it gets smarter every day.</li>
               </ol>
             </div>
@@ -542,19 +548,19 @@ OLLAMA_API_KEY="optional_bearer_token_if_protected_by_caddy_or_nginx"`}
         </section>
       )}
 
-      {/* TAB 5: GMAIL SUPPORT DESK */}
+      {/* TAB 5: EMAIL SUPPORT DESK */}
       {activeTab === 'contact' && (
         <section className="grid grid-cols-1 gap-7 lg:grid-cols-12">
           <div className="console-panel rounded-lg p-6 lg:col-span-5 space-y-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-400">
               <Mail className="h-4 w-4" />
-              <span>Centralized Gmail Routing</span>
+              <span>Centralized Email Routing</span>
             </div>
             <h2 className="font-display text-3xl font-bold text-white">
               Direct Support to {POLO_ENERGY_EMAIL}
             </h2>
             <p className="text-xs leading-relaxed text-slate-300">
-              Every form across Polo Energy AI Radio Platform—including Artist Applications, Music Submissions, Front-Page Music Uploads, Producer Collaborations, Legal Notices, and this HelpHub Support Form—is saved in PostgreSQL SQL and routed via Gmail directly to{' '}
+              Every form across Polo Energy AI Radio Platform—including Artist Applications, Music Submissions, Front-Page Music Uploads, Producer Collaborations, Legal Notices, and this HelpHub Support Form—is saved in PostgreSQL SQL and routed by email (when SMTP is configured) directly to{' '}
               <strong className="text-white">{POLO_ENERGY_EMAIL}</strong>.
             </p>
             <div className="console-well rounded-md p-4 space-y-2 text-xs">
@@ -576,7 +582,7 @@ OLLAMA_API_KEY="optional_bearer_token_if_protected_by_caddy_or_nginx"`}
               <div className="py-10 text-center space-y-3">
                 <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
                 <h3 className="font-display text-2xl font-bold text-white">
-                  HelpHub Request Logged &amp; Queued for Gmail
+                  HelpHub Request Logged &amp; Queued for Email
                 </h3>
                 <p className="text-xs text-slate-300">
                   Saved in SQL and addressed to {POLO_ENERGY_EMAIL}.
@@ -635,7 +641,7 @@ OLLAMA_API_KEY="optional_bearer_token_if_protected_by_caddy_or_nginx"`}
                     minLength={10}
                     value={supportMessage}
                     onChange={(e) => setSupportMessage(e.target.value)}
-                    placeholder="Describe your question or request. Upon submitting, you can send directly to POLO1ENERGY@GMAIL.COM via Gmail..."
+                    placeholder="Describe your question or request. Upon submitting, you can send directly to POLO1ENERGY@GMAIL.COM by email (when SMTP is configured)..."
                     className="console-well w-full rounded-md px-3 py-2 text-xs text-white placeholder:text-slate-500"
                   />
                 </div>

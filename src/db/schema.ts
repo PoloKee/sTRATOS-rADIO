@@ -12,6 +12,9 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
+  // scrypt hash for email+password auth; null only for pre-migration rows
+  // that have not set a password yet. Never returned by the API.
+  passwordHash: text('password_hash'),
   displayName: text('display_name').notNull(),
   role: text('role').notNull().default('listener'), // listener | artist | producer | moderator | admin
   avatarUrl: text('avatar_url'),
@@ -379,7 +382,7 @@ export const syncLicensingOffers = pgTable('sync_licensing_offers', {
 
 // =========================================================================
 // FRONT-PAGE MUSIC UPLOADS (AUDIO + VISUAL BOX PICTURE OR YOUTUBE LINK),
-// SELF-TAUGHT OLLAMA AI MEMORY BANK, AND GMAIL FORM DISPATCH LOGS
+// SELF-TAUGHT OLLAMA AI MEMORY BANK, AND EMAIL FORM DISPATCH LOGS
 // =========================================================================
 
 export const frontpageUploads = pgTable('frontpage_uploads', {
@@ -432,8 +435,8 @@ export const emailDispatches = pgTable('email_dispatches', {
   subject: text('subject').notNull(),
   summaryText: text('summary_text').notNull(),
   payloadJson: text('payload_json').notNull(),
-  gmailStatus: text('gmail_status').notNull().default('logged_sql'), // sent_gmail | logged_sql | failed
-  gmailMessageId: text('gmail_message_id'),
+  deliveryStatus: text('delivery_status').notNull().default('logged_sql'), // sent_smtp | logged_sql | failed | smtp_not_configured
+  messageId: text('message_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -522,3 +525,58 @@ export const tracksRelations = relations(tracks, ({ one, many }) => ({
   comments: many(trackComments),
   signedAgreements: many(signedAgreements),
 }));
+
+// =========================================================================
+// ARTIST PORTAL RECORDS (formerly a hosted document store; now Postgres,
+// served by the Express API with the same ownership/admin rules)
+// =========================================================================
+
+export const artistApplications = pgTable('artist_applications', {
+  id: text('id').primaryKey(),
+  uid: text('uid').notNull(),
+  stageName: text('stage_name').notNull(),
+  legalName: text('legal_name').notNull(),
+  primaryGenres: text('primary_genres').notNull(),
+  region: text('region').notNull(),
+  bio: text('bio').notNull(),
+  aiToolsStack: text('ai_tools_stack').notNull(),
+  portfolioUrl: text('portfolio_url'),
+  socialHandle: text('social_handle'),
+  membershipAgreementSigned: boolean('membership_agreement_signed').notNull().default(false),
+  legalSignature: text('legal_signature').notNull(),
+  status: text('status').notNull().default('pending_review'), // pending_review | approved | rejected
+  reviewerNotes: text('reviewer_notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const musicSubmissions = pgTable('music_submissions', {
+  id: text('id').primaryKey(),
+  uid: text('uid').notNull(),
+  title: text('title').notNull(),
+  artistName: text('artist_name').notNull(),
+  producerName: text('producer_name'),
+  genre: text('genre').notNull(),
+  mood: text('mood').notNull(),
+  bpm: integer('bpm').notNull().default(120),
+  musicalKey: text('musical_key').notNull().default('Cm'),
+  desiredChannels: text('desired_channels').notNull(),
+  releaseDate: text('release_date').notNull(),
+  aiToolsUsed: text('ai_tools_used'),
+  description: text('description'),
+  explicit: boolean('explicit').notNull().default(false),
+  isInstrumental: boolean('is_instrumental').notNull().default(false),
+  isPremiere: boolean('is_premiere').notNull().default(false),
+  rightsOwnership: boolean('rights_ownership').notNull().default(true),
+  rightsDistribution: boolean('rights_distribution').notNull().default(true),
+  rightsSampleCleared: boolean('rights_sample_cleared').notNull().default(true),
+  rightsAiLicensed: boolean('rights_ai_licensed').notNull().default(true),
+  contractAccepted: boolean('contract_accepted').notNull().default(true),
+  legalSignature: text('legal_signature').notNull(),
+  royaltySplitSummary: text('royalty_split_summary').notNull(),
+  contractHash: text('contract_hash').notNull(),
+  status: text('status').notNull().default('submitted'), // draft | submitted | under_review | approved | broadcasting | rejected | archived
+  reviewNotes: text('review_notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

@@ -1101,10 +1101,10 @@ async function ensureExtendedTablesSeeded() {
         confidenceScore: 100,
       },
       {
-        topic: 'Gmail Form Routing',
-        questionPattern: 'gmail email form submissions polo1energy',
+        topic: 'Email Form Routing',
+        questionPattern: 'email form submissions polo1energy',
         knowledgeText:
-          'Every form submitted on Polo Energy AI Radio Platform—including Artist Applications, Music Submissions, Front-Page Music Uploads, Producer Collaborations, Legal Notices, and HelpHub Support—is saved to the PostgreSQL SQL database and routed via the integrated Gmail feature directly to POLO1ENERGY@GMAIL.COM (with user confirmation).',
+          'Every form submitted on Polo Energy AI Radio Platform—including Artist Applications, Music Submissions, Front-Page Music Uploads, Producer Collaborations, Legal Notices, and HelpHub Support—is saved to the PostgreSQL SQL database and routed by email (SMTP, when configured) directly to POLO1ENERGY@GMAIL.COM (with user confirmation).',
         source: 'seeded',
         confidenceScore: 100,
       },
@@ -1136,15 +1136,15 @@ async function ensureExtendedTablesSeeded() {
         topic: 'Playing Actual Artist Music',
         questionPattern: 'actual artist music playing mp3 wav audio stream icecast',
         knowledgeText:
-          'To play real artist audio instead of fallback synthesis: (1) Upload MP3/WAV/OGG files directly in the Front-Page Uploader or Artist Portal—files are stored in /uploads/ and streamed natively through HTMLAudioElement + Web Audio AnalyserNode; or (2) host masters on Cloudflare R2/S3/GCS with CORS enabled (Access-Control-Allow-Origin: *) or connect an Icecast2/HLS mountpoint URL as the track audioUrl.',
+          'To play real artist audio instead of fallback synthesis: (1) Upload MP3/WAV/OGG files directly in the Front-Page Uploader or Artist Portal—files are stored in /uploads/ and streamed natively through HTMLAudioElement + Web Audio AnalyserNode; or (2) host masters on Cloudflare R2 or S3-compatible storage with CORS enabled (Access-Control-Allow-Origin: *) or connect an Icecast2/HLS mountpoint URL as the track audioUrl.',
         source: 'seeded',
         confidenceScore: 98,
       },
       {
         topic: 'Ollama Broadcasting Network Setup',
-        questionPattern: 'ollama qwen3.5 broadcasting network setup',
+        questionPattern: 'ollama llama3.2 broadcasting network setup',
         knowledgeText:
-          'To operate the AI Radio Broadcasting Network on Ollama: install Ollama from ollama.com, run "ollama pull qwen3.5", start "ollama serve" (port 11434), set OLLAMA_BASE_URL and OLLAMA_MODEL=qwen3.5 in your server secrets/env (or tunnel via Cloudflare Tunnel/Caddy for remote hosting). Ollama then powers 24/7 AI DJ rotation scheduling, track submission analysis, listener mood discovery, and this self-learning AI Assistant.',
+          'To operate the AI Radio Broadcasting Network on Ollama: install Ollama from ollama.com, run "ollama pull llama3.2", start "ollama serve" (port 11434), set OLLAMA_BASE_URL and OLLAMA_MODEL=llama3.2 in your server secrets/env (or tunnel via Cloudflare Tunnel/Caddy for remote hosting). Ollama then powers 24/7 AI DJ rotation scheduling, track submission analysis, listener mood discovery, and this self-learning AI Assistant.',
         source: 'seeded',
         confidenceScore: 100,
       },

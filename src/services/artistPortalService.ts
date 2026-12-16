@@ -1,19 +1,7 @@
-import type { User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  type Timestamp,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+// Artist portal records served by this app's Express + PostgreSQL API.
+// Lists refresh by polling (15s); ownership and admin rules are enforced
+// server-side, never trusted from the client.
+import { getSessionToken, sessionAuthHeaders } from '../lib/session';
 
 export interface ArtistApplicationRecord {
   id: string;
@@ -30,8 +18,8 @@ export interface ArtistApplicationRecord {
   legalSignature: string;
   status: 'pending_review' | 'approved' | 'rejected';
   reviewerNotes?: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface ArtistApplicationInput {
@@ -75,8 +63,8 @@ export interface MusicSubmissionRecord {
   contractHash: string;
   status: 'draft' | 'submitted' | 'under_review' | 'approved' | 'broadcasting' | 'rejected' | 'archived';
   reviewNotes?: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface RoyaltySplitEntry {
@@ -125,95 +113,56 @@ function clampString(value: string, max: number): string {
   return value.trim().slice(0, max);
 }
 
-function generateSafeDocId(prefix: string): string {
-  const rand =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)
-      : Math.random().toString(36).slice(2, 12);
-  return `${prefix}_${Date.now()}_${rand}`;
-}
-
 async function computeSha256Hex(input: string): Promise<string> {
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const encoded = new TextEncoder().encode(input);
-    const hashBuf = await crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(hashBuf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  return `pe_${Date.now().toString(16)}`;
+  const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
-/**
- * Syncs authenticated Google user profile to Firestore with PII isolated under /users/{uid}/private/info.
- */
-export async function syncUserProfileToFirestore(user: User): Promise<void> {
-  if (!user.emailVerified) return;
+async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...sessionAuthHeaders(),
+      ...(options?.headers || {}),
+    },
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+  return data;
+}
 
-  const userRef = doc(db, 'users', user.uid);
-  const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-
-  try {
-    const snap = await getDoc(userRef);
-    const safeName = clampString(
-      user.displayName || user.email?.split('@')[0] || 'Polo Energy Member',
-      100,
-    );
-    if (!snap.exists()) {
-      await setDoc(userRef, {
-        uid: user.uid,
-        displayName: safeName,
-        role: 'listener',
-        bio: '',
-        location: 'Global',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(userRef, {
-        displayName: safeName,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
-  }
-
-  if (user.email) {
+/** Poll an owner/admin-scoped endpoint; returns an unsubscribe function. */
+function poll<T>(load: () => Promise<T>, onData: (items: T) => void): () => void {
+  let stopped = false;
+  const run = async () => {
     try {
-      const privSnap = await getDoc(privateRef);
-      if (!privSnap.exists()) {
-        await setDoc(privateRef, {
-          uid: user.uid,
-          email: clampString(user.email, 160),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(privateRef, {
-          email: clampString(user.email, 160),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/private/info`);
+      const items = await load();
+      if (!stopped) onData(items);
+    } catch (err) {
+      console.error('Artist portal refresh failed:', err);
     }
-  }
+  };
+  void run();
+  const timer = window.setInterval(() => void run(), 15000);
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+  };
 }
 
 /**
- * Primary Artist Onboarding Method:
- * 1. Validates payload against firebase-blueprint.json bounds.
- * 2. Persists a real-time Artist Application & Registration document in Firestore (/artistApplications/{id}).
- * 3. Executes the Artist Membership Agreement and publishes the public Artist Directory profile.
+ * Artist onboarding: saves the application to PostgreSQL via the API,
+ * publishes the public artist directory profile, and executes the
+ * Artist Membership Agreement.
  */
 export async function applyAndRegisterArtist(
   input: ArtistApplicationInput,
   apiFetch: ApiFetchFn,
 ): Promise<{ applicationId: string }> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Sign in with Google before applying as an artist.');
-  }
+  if (!getSessionToken()) throw new Error('Sign in before applying as an artist.');
 
   const stageName = clampString(input.stageName, 100);
   const legalName = clampString(input.legalName, 120);
@@ -228,41 +177,30 @@ export async function applyAndRegisterArtist(
   if (stageName.length < 2 || legalName.length < 2) {
     throw new Error('Enter both your stage name and full legal name.');
   }
-  if (bio.length < 10) {
-    throw new Error('Artist biography must be at least 10 characters.');
-  }
+  if (bio.length < 10) throw new Error('Artist biography must be at least 10 characters.');
   if (!input.membershipAgreementSigned || legalSignature.length < 2) {
     throw new Error('Accept the Artist Membership Agreement and enter your full legal signature.');
   }
 
-  const applicationId = generateSafeDocId('artist_app');
-  const docPath = `artistApplications/${applicationId}`;
+  const { application } = await apiJson<{ application: ArtistApplicationRecord }>(
+    '/api/artist-applications',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        stageName,
+        legalName,
+        primaryGenres,
+        region,
+        bio,
+        aiToolsStack,
+        membershipAgreementSigned: true,
+        legalSignature,
+        ...(portfolioUrl ? { portfolioUrl } : {}),
+        ...(socialHandle ? { socialHandle } : {}),
+      }),
+    },
+  );
 
-  const firestorePayload: Record<string, unknown> = {
-    uid: currentUser.uid,
-    stageName,
-    legalName,
-    primaryGenres,
-    region,
-    bio,
-    aiToolsStack,
-    membershipAgreementSigned: true,
-    legalSignature,
-    status: 'pending_review',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  if (portfolioUrl) firestorePayload.portfolioUrl = portfolioUrl;
-  if (socialHandle) firestorePayload.socialHandle = socialHandle;
-
-  try {
-    await setDoc(doc(db, 'artistApplications', applicationId), firestorePayload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, docPath);
-  }
-
-  // Publish public artist directory profile & execute membership contract on the broadcast server
   await apiFetch('/api/artists', {
     method: 'POST',
     body: JSON.stringify({
@@ -285,23 +223,19 @@ export async function applyAndRegisterArtist(
     }),
   });
 
-  return { applicationId };
+  return { applicationId: application.id };
 }
 
 /**
- * Primary Artist Music Submission Method:
- * 1. Validates track metadata, 100% royalty splits, rights clearances, and e-signature against blueprint bounds.
- * 2. Registers track, split sheet, and SHA-256 Broadcast License Certificate on the broadcast server (/api/tracks).
- * 3. Persists a real-time Firestore MusicSubmission record (/musicSubmissions/{id}) for instant tracking across devices.
+ * Music submission: registers the track, split sheet, and signed broadcast
+ * license on the server (/api/tracks), then saves the submission record
+ * to PostgreSQL for tracking.
  */
 export async function submitMusicTrack(
   input: MusicSubmissionInput,
   apiFetch: ApiFetchFn,
 ): Promise<{ submissionId: string; contractHash: string }> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Sign in with Google before submitting music.');
-  }
+  if (!getSessionToken()) throw new Error('Sign in before submitting music.');
 
   const totalPct = input.royaltySplits.reduce((acc, s) => acc + Number(s.splitPercent || 0), 0);
   if (totalPct !== 100) {
@@ -322,7 +256,6 @@ export async function submitMusicTrack(
     throw new Error('Enter track title, artist name, and electronic legal signature.');
   }
 
-  // 1. Register track + SHA-256 executed contract in broadcast catalog
   const apiRes = await apiFetch<{
     track: { id: number };
     signedAgreement?: { contentHash?: string } | null;
@@ -346,145 +279,98 @@ export async function submitMusicTrack(
     input.royaltySplits.map((s) => `${s.collaboratorName} (${s.role}): ${s.splitPercent}%`).join(' | '),
     500,
   );
-
+  // Prefer the server's signed-agreement hash; if the contract template
+  // was not seeded, fall back to a client SHA-256 of the signing details
+  // (same behavior as before the migration).
   const contractHash = clampString(
     apiRes.signedAgreement?.contentHash ||
-      (await computeSha256Hex(`${currentUser.uid}:${title}:${legalSignature}:${Date.now()}`)),
+      (await computeSha256Hex(`${apiRes.track.id}:${title}:${legalSignature}:${Date.now()}`)),
     128,
   );
 
-  // 2. Persist real-time Firestore Music Submission record
-  const submissionId = generateSafeDocId('music_sub');
-  const docPath = `musicSubmissions/${submissionId}`;
+  const { submission } = await apiJson<{ submission: MusicSubmissionRecord }>(
+    '/api/music-submissions',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        artistName,
+        genre,
+        mood,
+        bpm,
+        musicalKey,
+        desiredChannels,
+        releaseDate,
+        explicit: Boolean(input.explicit),
+        isInstrumental: Boolean(input.isInstrumental),
+        isPremiere: Boolean(input.isPremiere),
+        rightsOwnership: true,
+        rightsDistribution: true,
+        rightsSampleCleared: true,
+        rightsAiLicensed: true,
+        contractAccepted: true,
+        legalSignature,
+        royaltySplitSummary,
+        contractHash,
+        status: input.submissionStatus,
+        ...(input.producerName?.trim()
+          ? { producerName: clampString(input.producerName, 100) }
+          : {}),
+        ...(input.aiToolsUsed?.trim()
+          ? { aiToolsUsed: clampString(input.aiToolsUsed, 300) }
+          : {}),
+        ...(input.description?.trim()
+          ? { description: clampString(input.description, 1500) }
+          : {}),
+      }),
+    },
+  );
 
-  const firestorePayload: Record<string, unknown> = {
-    uid: currentUser.uid,
-    title,
-    artistName,
-    genre,
-    mood,
-    bpm,
-    musicalKey,
-    desiredChannels,
-    releaseDate,
-    explicit: Boolean(input.explicit),
-    isInstrumental: Boolean(input.isInstrumental),
-    isPremiere: Boolean(input.isPremiere),
-    rightsOwnership: true,
-    rightsDistribution: true,
-    rightsSampleCleared: true,
-    rightsAiLicensed: true,
-    contractAccepted: true,
-    legalSignature,
-    royaltySplitSummary,
-    contractHash,
-    status: input.submissionStatus,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  if (input.producerName?.trim()) {
-    firestorePayload.producerName = clampString(input.producerName, 100);
-  }
-  if (input.aiToolsUsed?.trim()) {
-    firestorePayload.aiToolsUsed = clampString(input.aiToolsUsed, 300);
-  }
-  if (input.description?.trim()) {
-    firestorePayload.description = clampString(input.description, 1500);
-  }
-
-  try {
-    await setDoc(doc(db, 'musicSubmissions', submissionId), firestorePayload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, docPath);
-  }
-
-  return { submissionId, contractHash };
+  return { submissionId: submission.id, contractHash };
 }
 
-/**
- * Real-time Firestore subscription to the signed-in artist's applications.
- */
 export function subscribeToMyArtistApplications(
-  uid: string,
+  _uid: string,
   onData: (items: ArtistApplicationRecord[]) => void,
-): Unsubscribe {
-  const path = 'artistApplications';
-  const q = query(collection(db, path), where('uid', '==', uid));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows = snapshot.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistApplicationRecord, 'id'>) }))
-        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-      onData(rows);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    },
+): () => void {
+  return poll(
+    async () =>
+      (await apiJson<{ applications: ArtistApplicationRecord[] }>('/api/artist-applications/mine'))
+        .applications,
+    onData,
   );
 }
 
-/**
- * Real-time Firestore subscription to the signed-in artist's music submissions.
- */
 export function subscribeToMyMusicSubmissions(
-  uid: string,
+  _uid: string,
   onData: (items: MusicSubmissionRecord[]) => void,
-): Unsubscribe {
-  const path = 'musicSubmissions';
-  const q = query(collection(db, path), where('uid', '==', uid));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const rows = snapshot.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<MusicSubmissionRecord, 'id'>) }))
-        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-      onData(rows);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    },
+): () => void {
+  return poll(
+    async () =>
+      (await apiJson<{ submissions: MusicSubmissionRecord[] }>('/api/music-submissions/mine'))
+        .submissions,
+    onData,
   );
 }
 
-/**
- * Admin-only real-time subscription to all incoming artist applications.
- */
 export function subscribeToAllArtistApplications(
   onData: (items: ArtistApplicationRecord[]) => void,
-): Unsubscribe {
-  const path = 'artistApplications';
-  return onSnapshot(
-    collection(db, path),
-    (snapshot) => {
-      const rows = snapshot.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistApplicationRecord, 'id'>) }))
-        .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-      onData(rows);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    },
+): () => void {
+  return poll(
+    async () =>
+      (await apiJson<{ applications: ArtistApplicationRecord[] }>('/api/admin/artist-applications'))
+        .applications,
+    onData,
   );
 }
 
-/**
- * Admin method to approve or reject an artist application in Firestore.
- */
 export async function reviewArtistApplication(
   applicationId: string,
   status: 'approved' | 'rejected',
   reviewerNotes: string,
 ): Promise<void> {
-  const path = `artistApplications/${applicationId}`;
-  try {
-    await updateDoc(doc(db, 'artistApplications', applicationId), {
-      status,
-      reviewerNotes: clampString(reviewerNotes, 600),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await apiJson(`/api/admin/artist-applications/${encodeURIComponent(applicationId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, reviewerNotes: clampString(reviewerNotes, 600) }),
+  });
 }

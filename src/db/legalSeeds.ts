@@ -141,13 +141,13 @@ Listeners may close their accounts at any time. Broadcast streams are provided o
     version: '2026.1',
     appliesTo: 'All Users (GDPR, CCPA & Global)',
     summary:
-      'Explains how Polo Energy AI Radio Platform handles Firebase Authentication profiles, listening history, playlists, rights records, and user data deletion rights with zero third-party data brokerage.',
+      'Explains how Polo Energy AI Radio Platform handles email-and-password account profiles, listening history, playlists, rights records, and user data deletion rights with zero third-party data brokerage.',
     requiresSignature: false,
     effectiveDate: '2026-01-01',
     fullText: `POLO ENERGY AI RADIO PLATFORM — GLOBAL PRIVACY & DATA PROTECTION POLICY (v2026.1)
 
 1. DATA WE COLLECT
-(a) Account Identity: Name, email address, profile photo, and unique Firebase UID provided during Google Sign-In;
+(a) Account Identity: Name, email address, profile photo, and unique account ID created at registration;
 (b) Listening Activity: Saved tracks, favorite stations, custom playlists, listening history timestamps, and Award votes;
 (c) Creator & Legal Records: Artist applications, submitted track metadata, collaborator royalty splits, executed legal signatures, SHA-256 contract hashes, and administrative audit logs.
 

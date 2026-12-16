@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
+  artistApplications,
   artists,
   assistantConversations,
   assistantKnowledge,
@@ -22,6 +23,7 @@ import {
   frontpageUploads,
   legalDocuments,
   listeningHistory,
+  musicSubmissions,
   networkInquiries,
   notifications,
   playlists,
@@ -45,13 +47,19 @@ import { ensureDatabaseSeeded } from './src/db/seed.ts';
 import { DEFAULT_SITE_CMS_CONFIG, mergeSiteCmsConfig, type SiteCmsConfig } from './src/lib/siteCmsDefaults.ts';
 import {
   type AuthRequest,
+  authConfigured,
+  hashPassword,
   isAdminRole,
   isSuperAdminRole,
-  isTopSuperAdminEmail,
   optionalAuth,
+  publicUser,
   requireAdmin,
   requireAuth,
+  secretsMatch,
+  signSessionToken,
+  verifyPassword,
 } from './src/middleware/auth.ts';
+import { sendSmtpEmail, smtpConfigured } from './src/lib/mailer.ts';
 import {
   analyzeTrackSubmission,
   DEFAULT_OLLAMA_MODEL,
@@ -334,6 +342,259 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
 });
 
 // Current User Profile & Role Switch (Listener / Artist / Producer)
+// ============================================================
+// EMAIL + PASSWORD AUTH (scrypt hashes, HMAC session tokens)
+// No account is ever granted a role because of its email address.
+// The first super_admin is created only by presenting the server's
+// ADMIN_BOOTSTRAP_TOKEN at registration while no super_admin exists;
+// remove that env var after bootstrapping.
+// ============================================================
+const authAttempts = new Map<string, { count: number; windowStart: number }>();
+function authRateLimited(req: AuthRequest): boolean {
+  const key = req.ip || 'unknown';
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || now - entry.windowStart > 15 * 60 * 1000) {
+    authAttempts.set(key, { count: 1, windowStart: now });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 20;
+}
+
+app.post('/api/auth/register', async (req: AuthRequest, res) => {
+  try {
+    if (!authConfigured()) {
+      return res.status(503).json({ error: 'Authentication is not configured on this server (AUTH_SECRET missing).' });
+    }
+    if (authRateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    const schema = z.object({
+      email: z.string().email().max(160),
+      password: z.string().min(10).max(200),
+      displayName: z.string().min(2).max(80),
+      bootstrapToken: z.string().max(200).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Enter a display name, a valid email, and a password of at least 10 characters.' });
+    }
+    const email = parsed.data.email.trim().toLowerCase();
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (existing.length) return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
+
+    let role = 'listener';
+    let verified = false;
+    const bootstrapEnv = process.env.ADMIN_BOOTSTRAP_TOKEN?.trim() || '';
+    if (parsed.data.bootstrapToken) {
+      if (!bootstrapEnv || !secretsMatch(parsed.data.bootstrapToken, bootstrapEnv)) {
+        return res.status(403).json({ error: 'Invalid first-admin setup code.' });
+      }
+      const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, 'super_admin')).limit(1);
+      if (admins.length) {
+        return res.status(403).json({ error: 'A super admin already exists; the setup code no longer grants access.' });
+      }
+      role = 'super_admin';
+      verified = true;
+    }
+
+    const inserted = await db
+      .insert(users)
+      .values({
+        uid: crypto.randomUUID(),
+        email,
+        passwordHash: await hashPassword(parsed.data.password),
+        displayName: parsed.data.displayName.trim(),
+        role,
+        verified,
+      })
+      .returning();
+    const user = publicUser(inserted[0]);
+    res.status(201).json({ token: signSessionToken(user.uid), user });
+  } catch (error) {
+    console.error('Register error:', error);
+    res.status(500).json({ error: 'Could not create the account.' });
+  }
+});
+
+app.post('/api/auth/login', async (req: AuthRequest, res) => {
+  try {
+    if (!authConfigured()) {
+      return res.status(503).json({ error: 'Authentication is not configured on this server (AUTH_SECRET missing).' });
+    }
+    if (authRateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    const schema = z.object({ email: z.string().email().max(160), password: z.string().min(1).max(200) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password.' });
+    const email = parsed.data.email.trim().toLowerCase();
+    const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const row = rows[0];
+    // Same error whether the account exists or the password is wrong.
+    if (!row || !(await verifyPassword(parsed.data.password, row.passwordHash))) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    if (row.suspended) return res.status(403).json({ error: 'This account is currently suspended.' });
+    const user = publicUser(row);
+    res.json({ token: signSessionToken(user.uid), user });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Could not sign in.' });
+  }
+});
+
+// Sessions are stateless signed tokens (24h); logout is the client
+// discarding its token. This endpoint exists so clients have one call.
+app.post('/api/auth/logout', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
+  res.json({ user: req.dbUser });
+});
+
+// ============================================================
+// ARTIST PORTAL RECORDS (Postgres; owner-scoped reads, admin review)
+// ============================================================
+app.post('/api/artist-applications', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      stageName: z.string().min(2).max(100),
+      legalName: z.string().min(2).max(120),
+      primaryGenres: z.string().min(2).max(200),
+      region: z.string().min(2).max(100),
+      bio: z.string().min(10).max(1500),
+      aiToolsStack: z.string().max(300),
+      portfolioUrl: z.string().max(300).optional(),
+      socialHandle: z.string().max(120).optional(),
+      membershipAgreementSigned: z.literal(true),
+      legalSignature: z.string().min(2).max(120),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid artist application.' });
+    const inserted = await db
+      .insert(artistApplications)
+      .values({
+        id: `artist_app_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`,
+        uid: req.dbUser!.uid,
+        ...parsed.data,
+        portfolioUrl: parsed.data.portfolioUrl || null,
+        socialHandle: parsed.data.socialHandle || null,
+        status: 'pending_review',
+      })
+      .returning();
+    res.status(201).json({ application: inserted[0] });
+  } catch (error) {
+    console.error('Artist application error:', error);
+    res.status(500).json({ error: 'Could not save the artist application.' });
+  }
+});
+
+app.get('/api/artist-applications/mine', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(artistApplications)
+      .where(eq(artistApplications.uid, req.dbUser!.uid))
+      .orderBy(desc(artistApplications.createdAt));
+    res.json({ applications: rows });
+  } catch (error) {
+    console.error('My artist applications error:', error);
+    res.status(500).json({ error: 'Could not load your artist applications.' });
+  }
+});
+
+app.get('/api/admin/artist-applications', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db.select().from(artistApplications).orderBy(desc(artistApplications.createdAt));
+    res.json({ applications: rows });
+  } catch (error) {
+    console.error('Admin artist applications error:', error);
+    res.status(500).json({ error: 'Could not load artist applications.' });
+  }
+});
+
+app.patch('/api/admin/artist-applications/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      status: z.enum(['approved', 'rejected']),
+      reviewerNotes: z.string().max(600).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid review.' });
+    const updated = await db
+      .update(artistApplications)
+      .set({ status: parsed.data.status, reviewerNotes: parsed.data.reviewerNotes || null, updatedAt: new Date() })
+      .where(eq(artistApplications.id, req.params.id))
+      .returning();
+    if (!updated.length) return res.status(404).json({ error: 'Application not found.' });
+    await logAdminAction(req.dbUser!, 'ARTIST_APPLICATION_REVIEWED', 'artist_application', req.params.id, `Marked ${parsed.data.status}`);
+    res.json({ application: updated[0] });
+  } catch (error) {
+    console.error('Review artist application error:', error);
+    res.status(500).json({ error: 'Could not review the application.' });
+  }
+});
+
+app.post('/api/music-submissions', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      title: z.string().min(2).max(120),
+      artistName: z.string().min(2).max(100),
+      producerName: z.string().max(100).optional(),
+      genre: z.string().min(2).max(80),
+      mood: z.string().min(2).max(60),
+      bpm: z.number().int().min(40).max(240),
+      musicalKey: z.string().max(12),
+      desiredChannels: z.string().max(260),
+      releaseDate: z.string().max(30),
+      aiToolsUsed: z.string().max(300).optional(),
+      description: z.string().max(1500).optional(),
+      explicit: z.boolean(),
+      isInstrumental: z.boolean(),
+      isPremiere: z.boolean(),
+      rightsOwnership: z.literal(true),
+      rightsDistribution: z.literal(true),
+      rightsSampleCleared: z.literal(true),
+      rightsAiLicensed: z.literal(true),
+      contractAccepted: z.literal(true),
+      legalSignature: z.string().min(2).max(120),
+      royaltySplitSummary: z.string().max(500),
+      contractHash: z.string().max(128),
+      status: z.enum(['draft', 'submitted']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid music submission record.' });
+    const inserted = await db
+      .insert(musicSubmissions)
+      .values({
+        id: `music_sub_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`,
+        uid: req.dbUser!.uid,
+        ...parsed.data,
+        producerName: parsed.data.producerName || null,
+        aiToolsUsed: parsed.data.aiToolsUsed || null,
+        description: parsed.data.description || null,
+      })
+      .returning();
+    res.status(201).json({ submission: inserted[0] });
+  } catch (error) {
+    console.error('Music submission record error:', error);
+    res.status(500).json({ error: 'Could not save the music submission record.' });
+  }
+});
+
+app.get('/api/music-submissions/mine', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(musicSubmissions)
+      .where(eq(musicSubmissions.uid, req.dbUser!.uid))
+      .orderBy(desc(musicSubmissions.createdAt));
+    res.json({ submissions: rows });
+  } catch (error) {
+    console.error('My music submissions error:', error);
+    res.status(500).json({ error: 'Could not load your music submissions.' });
+  }
+});
+
 app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
   res.json({ user: req.dbUser });
 });
@@ -367,7 +628,7 @@ app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
       .where(eq(users.uid, uid))
       .returning();
 
-    res.json({ user: updated[0] });
+    res.json({ user: publicUser(updated[0]) });
   } catch (error) {
     console.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to update profile.' });
@@ -1261,7 +1522,7 @@ app.post('/api/notifications/read-all', requireAuth, async (req: AuthRequest, re
 });
 
 // ============================================================
-// SERVER-SIDE OLLAMA (QWEN3.5) AI PROGRAMMING & DISCOVERY ENDPOINTS
+// SERVER-SIDE OLLAMA (LLAMA, OLLAMA_MODEL) AI PROGRAMMING & DISCOVERY ENDPOINTS
 // ============================================================
 app.post('/api/ai/analyze-track', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -1474,19 +1735,21 @@ app.post('/api/frontpage-uploads/:id/play', async (req, res) => {
 });
 
 // ============================================================
-// GMAIL FORM DISPATCH LOGS (ALL FORMS ROUTED TO POLO1ENERGY@GMAIL.COM)
+// EMAIL FORM DISPATCH LOGS + SMTP SEND
+// The recipient is fixed server-side; clients cannot set it or mark a
+// dispatch as sent. Sending happens here over SMTP when configured,
+// and is honestly reported as not configured otherwise.
 // ============================================================
+const FORM_RECIPIENT_EMAIL = process.env.FORM_RECIPIENT_EMAIL?.trim() || 'POLO1ENERGY@GMAIL.COM';
+
 app.post('/api/email-dispatches', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       formType: z.string().min(2).max(120),
-      recipientEmail: z.string().email().default('POLO1ENERGY@GMAIL.COM'),
       senderEmail: z.string().max(160).optional().nullable(),
       subject: z.string().min(2).max(240),
       summaryText: z.string().min(2).max(4000),
       payloadJson: z.string().max(20000),
-      gmailStatus: z.enum(['sent_gmail', 'logged_sql', 'failed']).default('logged_sql'),
-      gmailMessageId: z.string().max(160).optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid email dispatch payload.' });
@@ -1495,46 +1758,68 @@ app.post('/api/email-dispatches', optionalAuth, async (req: AuthRequest, res) =>
       .insert(emailDispatches)
       .values({
         formType: parsed.data.formType,
-        recipientEmail: 'POLO1ENERGY@GMAIL.COM',
+        recipientEmail: FORM_RECIPIENT_EMAIL,
         senderEmail: parsed.data.senderEmail || req.dbUser?.email || null,
         subject: parsed.data.subject,
         summaryText: parsed.data.summaryText,
         payloadJson: parsed.data.payloadJson,
-        gmailStatus: parsed.data.gmailStatus,
-        gmailMessageId: parsed.data.gmailMessageId || null,
+        deliveryStatus: 'logged_sql',
+        messageId: null,
       })
       .returning();
 
-    res.status(201).json({ dispatch: inserted[0] });
+    res.status(201).json({ dispatch: inserted[0], smtpConfigured: smtpConfigured() });
   } catch (error) {
     console.error('Log email dispatch error:', error);
     res.status(500).json({ error: 'Could not log email dispatch.' });
   }
 });
 
-app.patch('/api/email-dispatches/:id', optionalAuth, async (req, res) => {
+app.post('/api/email-dispatches/:id/send', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid dispatch ID.' });
-    const schema = z.object({
-      gmailStatus: z.enum(['sent_gmail', 'logged_sql', 'failed']),
-      gmailMessageId: z.string().max(160).optional().nullable(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid status update.' });
-
-    const updated = await db
-      .update(emailDispatches)
-      .set({
-        gmailStatus: parsed.data.gmailStatus,
-        gmailMessageId: parsed.data.gmailMessageId ?? null,
-      })
-      .where(eq(emailDispatches.id, id))
-      .returning();
-    res.json({ dispatch: updated[0] || null });
+    const rows = await db.select().from(emailDispatches).where(eq(emailDispatches.id, id)).limit(1);
+    if (!rows.length) return res.status(404).json({ error: 'Dispatch not found.' });
+    const dispatch = rows[0];
+    if (dispatch.deliveryStatus === 'sent_smtp') {
+      return res.json({ dispatch, alreadySent: true });
+    }
+    if (!smtpConfigured()) {
+      const updated = await db
+        .update(emailDispatches)
+        .set({ deliveryStatus: 'smtp_not_configured' })
+        .where(eq(emailDispatches.id, id))
+        .returning();
+      return res.status(503).json({
+        error: 'SMTP is not configured on this server. The submission is saved in the database, but no email was sent.',
+        dispatch: updated[0],
+      });
+    }
+    try {
+      const { messageId } = await sendSmtpEmail({
+        to: FORM_RECIPIENT_EMAIL,
+        subject: dispatch.subject,
+        bodyText: dispatch.summaryText,
+        replyTo: dispatch.senderEmail,
+      });
+      const updated = await db
+        .update(emailDispatches)
+        .set({ deliveryStatus: 'sent_smtp', messageId })
+        .where(eq(emailDispatches.id, id))
+        .returning();
+      return res.json({ dispatch: updated[0], messageId });
+    } catch (sendError) {
+      await db
+        .update(emailDispatches)
+        .set({ deliveryStatus: 'failed' })
+        .where(eq(emailDispatches.id, id));
+      const msg = sendError instanceof Error ? sendError.message : 'SMTP send failed.';
+      return res.status(502).json({ error: `Email send failed: ${msg}` });
+    }
   } catch (error) {
-    console.error('Update email dispatch error:', error);
-    res.status(500).json({ error: 'Could not update email dispatch status.' });
+    console.error('Send email dispatch error:', error);
+    res.status(500).json({ error: 'Could not send email dispatch.' });
   }
 });
 
@@ -1853,7 +2138,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthReque
         listenerReviews: commentsCountRes[0]?.count ?? 0,
         activePromos: allPromoItems.filter((p) => p.isActive).length,
       },
-      users: allUsers,
+      users: allUsers.map(publicUser),
       tracks: allTracks,
       stations: allStations,
       artists: allArtists,
@@ -2113,14 +2398,18 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
     if (!targetRows.length) return res.status(404).json({ error: 'User not found.' });
     const target = targetRows[0];
 
-    // Protect Top Admin (polo1energy@gmail.com) from demotion or suspension by any account
-    if (isTopSuperAdminEmail(target.email)) {
-      if (
-        (parsed.data.role && parsed.data.role !== 'super_admin') ||
-        parsed.data.suspended === true
-      ) {
+    // Never demote or suspend the last super admin (no email is special).
+    if (
+      target.role === 'super_admin' &&
+      ((parsed.data.role && parsed.data.role !== 'super_admin') || parsed.data.suspended === true)
+    ) {
+      const superAdmins = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(users)
+        .where(eq(users.role, 'super_admin'));
+      if ((superAdmins[0]?.count ?? 0) <= 1) {
         return res.status(403).json({
-          error: 'Top Administrator (Super Admin) account cannot be demoted or suspended.',
+          error: 'The last Super Admin account cannot be demoted or suspended.',
         });
       }
     }
@@ -2152,7 +2441,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
       `Updated ${updated[0].email} -> role=${updated[0].role}, suspended=${updated[0].suspended}`,
     );
 
-    res.json({ user: updated[0] });
+    res.json({ user: publicUser(updated[0]) });
   } catch (error) {
     console.error('Admin update user error:', error);
     res.status(500).json({ error: 'Failed to update user permissions.' });

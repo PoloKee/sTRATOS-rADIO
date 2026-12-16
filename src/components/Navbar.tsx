@@ -51,7 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectArtist,
   onSelectArtistGenre,
 }) => {
-  const { firebaseUser, authLoading, signInWithGoogle } = useAuth();
+  const { currentUser, authLoading, openSignIn } = useAuth();
   const { data } = useRadio();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [artistsMenuOpen, setArtistsMenuOpen] = useState(false);
@@ -359,14 +359,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Zone 3: Single Primary Action */}
         <div className="flex items-center gap-3 shrink-0">
-          {firebaseUser ? (
+          {currentUser ? (
             <button
               type="button"
               onClick={() => onNavigate(isAdmin ? 'admin' : 'portals', isAdmin ? undefined : 'listener')}
               className="tactile-btn hidden sm:inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0 max-w-[200px]"
             >
               <span className="truncate">
-                {data?.user?.displayName || firebaseUser.displayName || 'Studio Account'}
+                {data?.user?.displayName || currentUser.displayName || 'Studio Account'}
               </span>
               {unreadCount > 0 && (
                 <span className="font-mono text-[11px] text-blue-400 tabular-nums">
@@ -378,7 +378,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               disabled={authLoading}
-              onClick={() => void signInWithGoogle()}
+              onClick={() => void openSignIn()}
               className="tactile-btn-primary hidden sm:inline-flex items-center justify-center rounded-md px-4 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {authLoading ? 'Connecting...' : 'Sign In'}
@@ -494,7 +494,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             <div className="pt-2">
-              {firebaseUser ? (
+              {currentUser ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -509,12 +509,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    void signInWithGoogle();
+                    void openSignIn();
                     setMobileOpen(false);
                   }}
                   className="tactile-btn-primary w-full rounded-md py-2.5 text-center text-sm font-semibold text-white"
                 >
-                  Sign In with Google
+                  Sign In
                 </button>
               )}
             </div>
