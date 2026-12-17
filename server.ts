@@ -80,6 +80,15 @@ const app = express();
 app.use(express.json({ limit: '30mb' }));
 app.use('/uploads', express.static(uploadsDir));
 
+// Public responses must not carry submitter/collaborator email addresses
+// or account ids. Admin endpoints keep the full rows.
+function publicFrontpageUpload<T extends { submittedByEmail: string | null; submittedByUid: string | null }>(row: T): T {
+  return { ...row, submittedByEmail: null, submittedByUid: null };
+}
+function dispatchSummary(row: { id: number; deliveryStatus: string }) {
+  return { id: row.id, deliveryStatus: row.deliveryStatus };
+}
+
 let seedPromise: Promise<void> | null = null;
 async function ensureSeededOnRequest() {
   if (!seedPromise) {
@@ -324,11 +333,11 @@ app.get('/api/bootstrap', optionalAuth, async (req: AuthRequest, res) => {
       collabRequests: myCollabs,
       legalDocuments: legalDocRows,
       signedAgreements: mySignedAgreements,
-      royaltySplits: splitRows,
+      royaltySplits: isAdminRole(req.dbUser?.role) ? splitRows : splitRows.map((r) => ({ ...r, collaboratorEmail: null })),
       trackComments: commentRows,
       broadcastSchedules: scheduleRows,
       premiereRequests: myPremiereRequests,
-      frontpageUploads: frontpageUploadRows,
+      frontpageUploads: isAdminRole(req.dbUser?.role) ? frontpageUploadRows : frontpageUploadRows.map(publicFrontpageUpload),
       assistantKnowledgeCount: knowledgeCountRes[0]?.count ?? 0,
       siteConfig: mergeSiteCmsConfig(siteSettingRows[0]?.configJson),
       promotionalItems: promoItemRows,
@@ -1559,7 +1568,7 @@ app.post('/api/ai/analyze-track', requireAuth, async (req: AuthRequest, res) => 
   }
 });
 
-app.post('/api/ai/discover', async (req, res) => {
+app.post('/api/ai/discover', requireAuth, async (req: AuthRequest, res) => {
   try {
     const schema = z.object({ prompt: z.string().min(3).max(400) });
     const parsed = schema.safeParse(req.body);
@@ -1612,14 +1621,14 @@ app.get('/api/frontpage-uploads', async (_req, res) => {
       .from(frontpageUploads)
       .orderBy(desc(frontpageUploads.createdAt))
       .limit(40);
-    res.json({ uploads: rows });
+    res.json({ uploads: rows.map(publicFrontpageUpload) });
   } catch (error) {
     console.error('Fetch frontpage uploads error:', error);
     res.status(500).json({ error: 'Unable to load front-page showcase uploads.' });
   }
 });
 
-app.post('/api/frontpage-uploads', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/frontpage-uploads', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeededOnRequest();
     const schema = z.object({
@@ -1727,7 +1736,7 @@ app.post('/api/frontpage-uploads/:id/play', async (req, res) => {
       .set({ playsCount: sql`${frontpageUploads.playsCount} + 1` })
       .where(eq(frontpageUploads.id, id))
       .returning();
-    res.json({ upload: updated[0] || null });
+    res.json({ upload: updated[0] ? publicFrontpageUpload(updated[0]) : null });
   } catch (error) {
     console.error('Frontpage play count error:', error);
     res.status(500).json({ error: 'Could not increment play count.' });
@@ -1742,7 +1751,7 @@ app.post('/api/frontpage-uploads/:id/play', async (req, res) => {
 // ============================================================
 const FORM_RECIPIENT_EMAIL = process.env.FORM_RECIPIENT_EMAIL?.trim() || 'POLO1ENERGY@GMAIL.COM';
 
-app.post('/api/email-dispatches', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/email-dispatches', requireAuth, async (req: AuthRequest, res) => {
   try {
     const schema = z.object({
       formType: z.string().min(2).max(120),
@@ -1768,14 +1777,14 @@ app.post('/api/email-dispatches', optionalAuth, async (req: AuthRequest, res) =>
       })
       .returning();
 
-    res.status(201).json({ dispatch: inserted[0], smtpConfigured: smtpConfigured() });
+    res.status(201).json({ dispatch: dispatchSummary(inserted[0]), smtpConfigured: smtpConfigured() });
   } catch (error) {
     console.error('Log email dispatch error:', error);
     res.status(500).json({ error: 'Could not log email dispatch.' });
   }
 });
 
-app.post('/api/email-dispatches/:id/send', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/email-dispatches/:id/send', requireAuth, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid dispatch ID.' });
@@ -1783,7 +1792,7 @@ app.post('/api/email-dispatches/:id/send', optionalAuth, async (req: AuthRequest
     if (!rows.length) return res.status(404).json({ error: 'Dispatch not found.' });
     const dispatch = rows[0];
     if (dispatch.deliveryStatus === 'sent_smtp') {
-      return res.json({ dispatch, alreadySent: true });
+      return res.json({ dispatch: dispatchSummary(dispatch), alreadySent: true });
     }
     if (!smtpConfigured()) {
       const updated = await db
@@ -1793,7 +1802,7 @@ app.post('/api/email-dispatches/:id/send', optionalAuth, async (req: AuthRequest
         .returning();
       return res.status(503).json({
         error: 'SMTP is not configured on this server. The submission is saved in the database, but no email was sent.',
-        dispatch: updated[0],
+        dispatch: dispatchSummary(updated[0]),
       });
     }
     try {
@@ -1808,7 +1817,7 @@ app.post('/api/email-dispatches/:id/send', optionalAuth, async (req: AuthRequest
         .set({ deliveryStatus: 'sent_smtp', messageId })
         .where(eq(emailDispatches.id, id))
         .returning();
-      return res.json({ dispatch: updated[0], messageId });
+      return res.json({ dispatch: dispatchSummary(updated[0]), messageId });
     } catch (sendError) {
       await db
         .update(emailDispatches)
@@ -1844,7 +1853,7 @@ app.get('/api/ai/assistant/knowledge', async (_req, res) => {
   }
 });
 
-app.post('/api/ai/assistant/teach', optionalAuth, async (req, res) => {
+app.post('/api/ai/assistant/teach', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeededOnRequest();
     const schema = z.object({
@@ -1875,7 +1884,7 @@ app.post('/api/ai/assistant/teach', optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/ai/assistant/feedback', optionalAuth, async (req, res) => {
+app.post('/api/ai/assistant/feedback', requireAuth, async (req, res) => {
   try {
     const schema = z.object({
       conversationId: z.number().int().positive(),
@@ -1907,7 +1916,7 @@ app.post('/api/ai/assistant/feedback', optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/ai/assistant/chat', optionalAuth, async (req: AuthRequest, res) => {
+app.post('/api/ai/assistant/chat', requireAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeededOnRequest();
     const schema = z.object({
@@ -2412,6 +2421,10 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
           error: 'The last Super Admin account cannot be demoted or suspended.',
         });
       }
+    }
+
+    if (req.dbUser!.role === 'moderator' && parsed.data.role) {
+      return res.status(403).json({ error: 'Moderators cannot change account roles.' });
     }
 
     // Only Super Admin can assign admin/super_admin roles or modify existing admin/super_admin accounts
