@@ -27,8 +27,9 @@ async function gunzipB64(b64) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(stream).text());
 }
-const SEED = await gunzipB64("__SEED_GZ__");
-const ASSETS = await gunzipB64("__ASSETS_GZ__");
+let seedPromise = null, assetsPromise = null;
+function getSeed() { if (!seedPromise) seedPromise = gunzipB64("__SEED_GZ__"); return seedPromise; }
+function getAssets() { if (!assetsPromise) assetsPromise = gunzipB64("__ASSETS_GZ__"); return assetsPromise; }
 const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const ADMIN_ROLES = ["super_admin", "admin", "moderator"];
 
@@ -91,7 +92,7 @@ async function ensureSchema(env) {
       const row = await env.DB.prepare("SELECT COUNT(*) AS c FROM docs WHERE collection='stations'").first();
       if (!row || row.c === 0) {
         const stmts = [];
-        for (const [collection, rows] of Object.entries(SEED)) {
+        for (const [collection, rows] of Object.entries(await getSeed())) {
           for (const r of rows) {
             const data = { createdAt: nowIso(), ...defaultsFor(collection), ...r };
             stmts.push(env.DB.prepare("INSERT OR IGNORE INTO docs (collection,id,data) VALUES (?,?,?)").bind(collection, r.id, JSON.stringify(data)));
@@ -765,7 +766,7 @@ export default {
           return json({ siteConfig: JSON.parse(saved.configJson) });
         }
         if (path === "/api/admin/site-config/reset" && method === "POST") {
-          const seedRow = (SEED.siteSettings || [])[0];
+          const seedRow = ((await getSeed()).siteSettings || [])[0];
           const rows = await listDocs(env, "siteSettings");
           const existing = rows.find((r) => r.settingKey === "global_cms");
           if (existing && seedRow) await updateDoc(env, "siteSettings", existing.id, { configJson: seedRow.configJson, updatedByEmail: user.email });
@@ -839,6 +840,7 @@ async function audit(env, user, action, entityType, entityId) {
 }
 
 async function serveAsset(path) {
+  const ASSETS = await getAssets();
   const asset = ASSETS[path] || (path.includes(".") ? null : ASSETS["/index.html"]);
   if (!asset) {
     // Station artwork lives in the GitHub repo; proxy it (cached at edge)
