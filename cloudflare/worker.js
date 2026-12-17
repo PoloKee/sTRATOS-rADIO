@@ -838,9 +838,17 @@ async function audit(env, user, action, entityType, entityId) {
   } catch { /* audit must not break the request */ }
 }
 
-function serveAsset(path) {
+async function serveAsset(path) {
   const asset = ASSETS[path] || (path.includes(".") ? null : ASSETS["/index.html"]);
-  if (!asset) return new Response("Not found", { status: 404 });
+  if (!asset) {
+    // Station artwork lives in the GitHub repo; proxy it (cached at edge)
+    // instead of embedding megabytes of JPEGs in the Worker bundle.
+    if (/^\/src\/assets\/images\/[\w.-]+\.jpg$/.test(path)) {
+      const upstream = await fetch("https://raw.githubusercontent.com/PoloKee/sTRATOS-rADIO/ollama" + path, { cf: { cacheTtl: 86400, cacheEverything: true } });
+      if (upstream.ok) return new Response(upstream.body, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } });
+    }
+    return new Response("Not found", { status: 404 });
+  }
   const bytes = b64urlDecode(asset.data);
   const headers = { "content-type": asset.type, "cache-control": path === "/" || path === "/index.html" ? "no-cache" : "public, max-age=86400" };
   if (asset.gz) headers["content-encoding"] = "gzip";

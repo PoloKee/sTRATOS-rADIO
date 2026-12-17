@@ -52,11 +52,7 @@ def build_assets():
     for f in sorted((DIST / "assets").iterdir()):
         ctype = "text/javascript; charset=utf-8" if f.suffix == ".js" else "text/css; charset=utf-8"
         add("/assets/" + f.name, f.read_bytes(), ctype, True)
-    for f in sorted((ROOT / "src/assets/images").iterdir()):
-        im = Image.open(f).convert("RGB")
-        if im.width > 768: im = im.resize((768, int(im.height * 768 / im.width)), Image.LANCZOS)
-        buf = io.BytesIO(); im.save(buf, "JPEG", quality=68, optimize=True)
-        add("/src/assets/images/" + f.name, buf.getvalue(), "image/jpeg")
+    # images proxied from GitHub repo at runtime (see worker.js serveAsset)
     return assets
 
 worker = (CF / "worker.js").read_text()
