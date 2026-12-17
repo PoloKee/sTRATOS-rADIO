@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Menu, Search, Shield, X } from 'lucide-react';
+import { ChevronDown, Menu, Radio, Search, Shield, Tv, X } from 'lucide-react';
 import type { Artist, NavSection } from '../types/radio';
 import { useAuth } from '../context/AuthContext';
 import { useRadio } from '../context/RadioContext';
@@ -15,6 +15,7 @@ interface NavbarProps {
 const NAV_ITEMS: { id: NavSection; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'channels', label: 'Channels' },
+  { id: 'watch', label: 'Watch Live' },
   { id: 'charts', label: 'Charts' },
   { id: 'portals', label: 'Portals' },
   { id: 'helphub', label: 'HelpHub' },
@@ -51,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectArtist,
   onSelectArtistGenre,
 }) => {
-  const { firebaseUser, authLoading, signInWithGoogle } = useAuth();
+  const { authUser, authLoading, openAuthModal } = useAuth();
   const { data } = useRadio();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [artistsMenuOpen, setArtistsMenuOpen] = useState(false);
@@ -122,9 +123,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zone 2: Concise Single-Line Navigation Links + Artists-by-Genre Dropdown */}
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium"
+          className="hidden lg:flex items-center gap-5 text-sm font-medium"
         >
-          {NAV_ITEMS.slice(0, 2).map((item) => {
+          {NAV_ITEMS.slice(0, 3).map((item) => {
             const active = activeSection === item.id;
             return (
               <button
@@ -312,7 +313,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {NAV_ITEMS.slice(2).map((item) => {
+          {NAV_ITEMS.slice(3).map((item) => {
             const active = activeSection === item.id;
             return (
               <button
@@ -333,6 +334,27 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             );
           })}
+
+          {/* Dedicated Broadcast Studio Nav Link */}
+          <button
+            type="button"
+            title="Broadcast Studio"
+            onClick={() => onNavigate('studio')}
+            className={`relative inline-flex items-center gap-1.5 py-1 whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded-xs ${
+              activeSection === 'studio'
+                ? 'text-red-400'
+                : 'text-rose-300/90 hover:text-rose-200'
+            }`}
+          >
+            <Radio className="h-3.5 w-3.5" />
+            <span>Studio</span>
+            {activeSection === 'studio' && (
+              <span
+                className="absolute inset-x-0 -bottom-[21px] h-[2px] bg-red-500"
+                aria-hidden="true"
+              />
+            )}
+          </button>
 
           {/* Dedicated Admin Page Nav Link */}
           <button
@@ -359,14 +381,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Zone 3: Single Primary Action */}
         <div className="flex items-center gap-3 shrink-0">
-          {firebaseUser ? (
+          {authUser ? (
             <button
               type="button"
               onClick={() => onNavigate(isAdmin ? 'admin' : 'portals', isAdmin ? undefined : 'listener')}
               className="tactile-btn hidden sm:inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0 max-w-[200px]"
             >
               <span className="truncate">
-                {data?.user?.displayName || firebaseUser.displayName || 'Studio Account'}
+                {data?.user?.displayName || authUser.displayName || 'Studio Account'}
               </span>
               {unreadCount > 0 && (
                 <span className="font-mono text-[11px] text-blue-400 tabular-nums">
@@ -378,7 +400,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               disabled={authLoading}
-              onClick={() => void signInWithGoogle()}
+              onClick={() => openAuthModal()}
               className="tactile-btn-primary hidden sm:inline-flex items-center justify-center rounded-md px-4 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {authLoading ? 'Connecting...' : 'Sign In'}
@@ -400,7 +422,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {mobileOpen && (
         <div className="border-t border-slate-800 bg-[#0A0E17] px-5 py-4 lg:hidden max-h-[80vh] overflow-y-auto">
           <div className="flex flex-col gap-2">
-            {NAV_ITEMS.slice(0, 2).map((item) => (
+            {NAV_ITEMS.slice(0, 3).map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -459,7 +481,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
 
-            {NAV_ITEMS.slice(2).map((item) => (
+            {NAV_ITEMS.slice(3).map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -480,6 +502,22 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => {
+                onNavigate('studio');
+                setMobileOpen(false);
+              }}
+              className={`flex h-11 items-center gap-2 rounded-md px-3 text-left text-sm font-medium ${
+                activeSection === 'studio'
+                  ? 'bg-red-500/15 text-red-300 border border-red-500/30'
+                  : 'text-rose-300 hover:bg-slate-800/60'
+              }`}
+            >
+              <Tv className="h-4 w-4" />
+              <span>Broadcast Studio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 onNavigate('admin');
                 setMobileOpen(false);
               }}
@@ -494,7 +532,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             <div className="pt-2">
-              {firebaseUser ? (
+              {authUser ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -509,12 +547,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    void signInWithGoogle();
+                    openAuthModal();
                     setMobileOpen(false);
                   }}
                   className="tactile-btn-primary w-full rounded-md py-2.5 text-center text-sm font-semibold text-white"
                 >
-                  Sign In with Google
+                  Sign In
                 </button>
               )}
             </div>

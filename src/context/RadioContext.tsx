@@ -52,7 +52,7 @@ interface RadioContextValue {
 const RadioContext = createContext<RadioContextValue | null>(null);
 
 export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { authReady, firebaseUser, getAuthHeaders } = useAuth();
+  const { authReady, authUser, getAuthHeaders } = useAuth();
   const [data, setData] = useState<BootstrapData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (!authReady) return;
     void refreshData();
-  }, [authReady, firebaseUser?.uid, refreshData]);
+  }, [authReady, authUser?.uid, refreshData]);
 
   const recordPlayTelemetry = useCallback(
     (trackId?: number, stationId?: number) => {
@@ -319,7 +319,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleFavorite = useCallback(
     async (itemType: 'track' | 'station' | 'artist', itemId: number) => {
-      if (!firebaseUser) {
+      if (!authUser) {
         showToast('Sign in to save favorites, follow artists, and build playlists.');
         return;
       }
@@ -334,7 +334,7 @@ export const RadioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         showToast(err instanceof Error ? err.message : 'Unable to update favorite.');
       }
     },
-    [firebaseUser, apiFetch, refreshData, showToast],
+    [authUser, apiFetch, refreshData, showToast],
   );
 
   const value = useMemo<RadioContextValue>(

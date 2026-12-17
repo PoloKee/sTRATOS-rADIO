@@ -13,6 +13,7 @@ import {
   Server,
   ShieldCheck,
   Terminal,
+  Tv,
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
 import { useAuth } from '../context/AuthContext';
@@ -129,13 +130,14 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
   onOpenAssistant,
 }) => {
   const { data, apiFetch, showToast } = useRadio();
-  const { firebaseUser } = useAuth();
+  const { authUser } = useAuth();
   const { queueFormEmailToPoloEnergy, openDirectEmailComposer } = useGmail();
 
   const [activeTab, setActiveTab] = useState<
-    'pictures' | 'server' | 'audio' | 'ollama' | 'contact'
+    'pictures' | 'broadcast_manual' | 'server' | 'audio' | 'ollama' | 'contact'
   >(
-    initialTab === 'server' ||
+    initialTab === 'broadcast_manual' ||
+      initialTab === 'server' ||
       initialTab === 'audio' ||
       initialTab === 'ollama' ||
       initialTab === 'contact'
@@ -144,8 +146,8 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
   );
 
   // HelpHub Support Form state (routed to SQL + POLO1ENERGY@GMAIL.COM)
-  const [supportName, setSupportName] = useState(firebaseUser?.displayName || '');
-  const [supportEmail, setSupportEmail] = useState(firebaseUser?.email || '');
+  const [supportName, setSupportName] = useState(authUser?.displayName || '');
+  const [supportEmail, setSupportEmail] = useState(authUser?.email || '');
   const [supportTopic, setSupportTopic] = useState('Platform HelpHub & Feature Question');
   const [supportMessage, setSupportMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -232,6 +234,7 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
         {(
           [
             { id: 'pictures', label: 'Picture & Visual Guide', icon: ImageIcon },
+            { id: 'broadcast_manual', label: 'TV & Broadcast Studio Manual', icon: Tv },
             { id: 'server', label: 'SQL Server Setup', icon: Server },
             { id: 'audio', label: 'Playing Actual Artist Music', icon: Music },
             { id: 'ollama', label: 'Ollama Broadcast Network Setup', icon: Radio },
@@ -337,6 +340,75 @@ export const HelpHubView: React.FC<HelpHubViewProps> = ({
                   Every form submitted across the platform is saved to PostgreSQL SQL and opens a confirmation modal to email the submission directly to {POLO_ENERGY_EMAIL} via Gmail.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 1B: BROADCAST STUDIO & LIVE TV OPERATIONS MANUAL */}
+      {activeTab === 'broadcast_manual' && (
+        <section className="space-y-6">
+          <div className="console-panel-double rounded-lg p-6 space-y-5">
+            <div className="flex items-center gap-2 text-red-400 text-xs font-semibold uppercase tracking-wider">
+              <Tv className="h-4 w-4" />
+              <span>Multimedia Television, Radio &amp; OBS Control Room Manual</span>
+            </div>
+            <h2 className="font-display text-3xl font-bold text-white">
+              Polo Energy Live Broadcast Studio &amp; Failover Architecture
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              The Broadcast Studio merges live radio automation, OBS-style dual Preview/Program scene switching, multi-bus Web Audio DSP mixing, WebRTC remote guest green rooms, music countdown production, and public Watch Live / Listen Only theater delivery.
+            </p>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 text-xs">
+              <div className="console-well rounded-md p-4 space-y-1.5">
+                <div className="font-bold text-blue-400">5 Live Broadcast Modes</div>
+                <p className="text-slate-300 leading-relaxed">
+                  Switch seamlessly between Audio-Only Radio, Live Video Radio, Television Show, Faceless Visual Radio (with optional disclosed AI virtual presenter), and Automated 24/7 Broadcasting without dropping active listeners.
+                </p>
+              </div>
+              <div className="console-well rounded-md p-4 space-y-1.5">
+                <div className="font-bold text-emerald-400">Privacy, Consent &amp; Go-Live Gates</div>
+                <p className="text-slate-300 leading-relaxed">
+                  Cameras and microphones activate only on explicit operator click. Going ON AIR requires Pre-Flight Preview verification, remote guests must sign Broadcast Consent in the Virtual Green Room before stage admission, and VOD replays publish only after Rights Clearance.
+                </p>
+              </div>
+              <div className="console-well rounded-md p-4 space-y-1.5">
+                <div className="font-bold text-amber-400">Automatic Failover &amp; Emergency Standby</div>
+                <p className="text-slate-300 leading-relaxed">
+                  If a host webcam disconnects or hardware denies permission mid-broadcast, the compositor logs an incident and switches audience screens to station artwork and live audio visualizers while keeping live radio audio uninterrupted.
+                </p>
+              </div>
+            </div>
+
+            <CodeBlock
+              title="RTMP / SRT / HLS Ingest & FFmpeg Reference Architecture"
+              code={`# Example OBS / Hardware Encoder RTMP -> HLS Packaging Pipeline
+ffmpeg -re -i rtmp://ingest.poloenergy.tv/live/stream_key \\
+  -c:v libx264 -preset veryfast -b:v 4500k -maxrate 4800k -bufsize 9000k \\
+  -c:a aac -b:a 192k -ar 48000 \\
+  -f hls -hls_time 2 -hls_list_size 6 -hls_flags delete_segments \\
+  /var/www/hls/polo-live/master.m3u8
+
+# Broadcast Studio Infrastructure endpoints can be customized under:
+# Broadcast Studio -> Analytics, Roles & Infra -> Infrastructure Settings`}
+            />
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('studio')}
+                className="tactile-btn-primary rounded-md px-4 py-2.5 text-xs font-semibold text-white"
+              >
+                Open Broadcast Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('watch')}
+                className="tactile-btn rounded-md px-4 py-2.5 text-xs font-semibold text-slate-200"
+              >
+                Open Public Watch Live Theater
+              </button>
             </div>
           </div>
         </section>

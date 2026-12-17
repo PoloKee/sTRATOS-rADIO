@@ -406,3 +406,102 @@ Respond with clear, practical, step-by-step instructions. Provide 2-3 helpful su
   return callOllamaJson<SelfTaughtAssistantOutput>(systemPrompt, userPrompt, schema);
 }
 
+export interface ExecutiveBroadcastProducerInput {
+  taskType:
+    | 'rundown'
+    | 'dj_intro'
+    | 'talking_points'
+    | 'interview_questions'
+    | 'countdown_commentary'
+    | 'artist_bio'
+    | 'commercial_script'
+    | 'post_show_report'
+    | 'promo_copy'
+    | 'captions_summary';
+  showTitle: string;
+  stationName: string;
+  mode: string;
+  hostName: string;
+  contextNotes: string;
+  tracksSummary?: string;
+}
+
+export interface ExecutiveBroadcastProducerOutput {
+  headline: string;
+  teleprompterScript: string;
+  bulletPoints: string[];
+  rundownSuggestions: {
+    title: string;
+    segmentType: string;
+    durationSec: number;
+    script: string;
+  }[];
+  producerAlertNote: string;
+  promoSocialCopy: string;
+}
+
+export async function runExecutiveBroadcastProducer(
+  input: ExecutiveBroadcastProducerInput,
+): Promise<ExecutiveBroadcastProducerOutput> {
+  const { model } = getOllamaConfig();
+  const systemPrompt = `You are the private AI Executive Broadcast Producer (powered by Ollama ${model}) inside the Polo Energy Broadcast Control Room.
+Strict broadcast safety rules:
+1. Your outputs are strictly PRIVATE to authorized broadcasters and producers—never address listeners directly as an autonomous bot unless explicitly scripted for the human host to read or disclose.
+2. Never fabricate audience counts, ratings, or external facts. Base track/artist commentary strictly on supplied metadata.
+3. Produce television- and radio-ready scripts with crisp pacing, pronunciation clarity, and broadcast transitions.
+Respond strictly with valid JSON matching the requested schema.`;
+
+  const userPrompt = `Production Assignment: ${input.taskType}
+Show Title: ${input.showTitle}
+Station / Channel: ${input.stationName}
+Broadcast Mode: ${input.mode}
+Host / Presenter: ${input.hostName}
+Creator / Producer Brief:
+${input.contextNotes || 'Produce broadcast-ready material for tonight’s show.'}
+
+${input.tracksSummary ? `Verified Tracks & Artists Context:\n${input.tracksSummary}` : ''}
+
+Return structured broadcast production assets:
+- headline: concise title for this cue/pack
+- teleprompterScript: clean host-readable teleprompter copy with cue markers like [PAUSE] or [MUSIC BED]
+- bulletPoints: 3–6 crisp talking points or interview questions
+- rundownSuggestions: 2–4 timed rundown segments with segmentType ('intro'|'talk'|'music'|'countdown'|'interview'|'commercial'|'outro'), durationSec, and script
+- producerAlertNote: technical/editorial reminder for the control room
+- promoSocialCopy: short promotional post ready for broadcaster review before publishing`;
+
+  const schema = {
+    type: 'object',
+    properties: {
+      headline: { type: 'string' },
+      teleprompterScript: { type: 'string' },
+      bulletPoints: { type: 'array', items: { type: 'string' } },
+      rundownSuggestions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            segmentType: { type: 'string' },
+            durationSec: { type: 'integer' },
+            script: { type: 'string' },
+          },
+          required: ['title', 'segmentType', 'durationSec', 'script'],
+        },
+      },
+      producerAlertNote: { type: 'string' },
+      promoSocialCopy: { type: 'string' },
+    },
+    required: [
+      'headline',
+      'teleprompterScript',
+      'bulletPoints',
+      'rundownSuggestions',
+      'producerAlertNote',
+      'promoSocialCopy',
+    ],
+  };
+
+  return callOllamaJson<ExecutiveBroadcastProducerOutput>(systemPrompt, userPrompt, schema);
+}
+
+

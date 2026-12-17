@@ -18,7 +18,7 @@ interface AdminArtistsPanelProps {
   artistApplications: ArtistApplicationRecord[];
   apiFetch: <T = unknown>(url: string, options?: RequestInit) => Promise<T>;
   onRefreshAll: () => Promise<void>;
-  onReviewApplication: (id: string, status: 'approved' | 'rejected', notes: string) => Promise<void>;
+  onReviewApplication: (id: number | string, status: 'approved' | 'rejected', notes: string) => Promise<void>;
   showToast: (msg: string) => void;
 }
 

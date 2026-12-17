@@ -64,7 +64,7 @@ function downloadTextFile(filename: string, content: string) {
 }
 
 export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) => {
-  const { firebaseUser, signInWithGoogle } = useAuth();
+  const { authUser, openAuthModal } = useAuth();
   const { queueFormEmailToPoloEnergy } = useGmail();
   const { data, apiFetch, refreshData, showToast } = useRadio();
 
@@ -141,12 +141,12 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
       await queueFormEmailToPoloEnergy({
         formType: 'Executed Legal Contract Signature',
         subject: `[Polo Energy Legal E-Sign] ${activeDoc.title} — ${signedName}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: authUser?.email || null,
         fields: {
           Document: activeDoc.title,
           Version: activeDoc.version,
           'Signed Legal Name': signedName,
-          'Signer Email': firebaseUser?.email || 'Authenticated User',
+          'Signer Email': authUser?.email || 'Authenticated User',
         },
       });
     } catch (err: unknown) {
@@ -460,7 +460,7 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
                           SHA-256 Receipt: {activeDocSignedRecord.contentHash}
                         </div>
                       </div>
-                    ) : firebaseUser ? (
+                    ) : authUser ? (
                       <form
                         onSubmit={handleSignDocument}
                         className="flex flex-col gap-3 sm:flex-row sm:items-end"
@@ -495,7 +495,7 @@ export const AboutRightsView: React.FC<AboutRightsViewProps> = ({ onNavigate }) 
                         </span>
                         <button
                           type="button"
-                          onClick={() => void signInWithGoogle()}
+                          onClick={() => openAuthModal()}
                           className="tactile-btn-primary rounded-md px-4 py-2 text-xs font-semibold text-white"
                         >
                           Sign In to Execute

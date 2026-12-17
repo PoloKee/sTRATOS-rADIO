@@ -432,6 +432,8 @@ export interface BootstrapData {
 export type NavSection =
   | 'home'
   | 'channels'
+  | 'watch'
+  | 'studio'
   | 'directory'
   | 'charts'
   | 'portals'

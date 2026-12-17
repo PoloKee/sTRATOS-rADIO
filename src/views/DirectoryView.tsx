@@ -49,7 +49,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     showToast,
     refreshData,
   } = useRadio();
-  const { firebaseUser, signInWithGoogle } = useAuth();
+  const { authUser, openAuthModal } = useAuth();
   const { queueFormEmailToPoloEnergy } = useGmail();
   const cms = data?.siteConfig || DEFAULT_SITE_CMS_CONFIG;
 
@@ -133,9 +133,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const handleSendCollab = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProducer) return;
-    if (!firebaseUser) {
+    if (!authUser) {
       showToast('Sign in to send producer collaboration requests.');
-      await signInWithGoogle();
+      openAuthModal();
       return;
     }
     setCollabSubmitting(true);
@@ -159,13 +159,13 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Producer Collaboration Inquiry',
         subject: `[Polo Energy Collab] "${projTitle}" for Producer ${activeProducer.name}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: authUser?.email || null,
         fields: {
           Producer: activeProducer.name,
           'Project Title': projTitle,
           'Budget / Split Tier': projBudget,
           Message: projMsg,
-          'Sender Email': firebaseUser?.email || 'Authenticated Creator',
+          'Sender Email': authUser?.email || 'Authenticated Creator',
         },
       });
     } catch (err: unknown) {

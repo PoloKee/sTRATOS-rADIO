@@ -10,6 +10,7 @@ import {
   Radio,
   Settings2,
   Sparkles,
+  Tv,
   Upload,
 } from 'lucide-react';
 import { useRadio } from '../context/RadioContext';
@@ -205,6 +206,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => onNavigate('watch')}
+                  className="tactile-btn inline-flex items-center gap-2 rounded-md border border-blue-500/40 bg-blue-600/15 px-5 py-3 text-sm font-semibold text-blue-200 hover:bg-blue-600/25 whitespace-nowrap"
+                >
+                  <Tv className="h-4 w-4 text-blue-400" />
+                  Watch Live TV
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => onNavigate('portals', 'artist')}
                   className="tactile-btn inline-flex items-center gap-2 rounded-md px-5 py-3 text-sm font-semibold text-slate-100 whitespace-nowrap"
                 >
@@ -269,17 +279,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-between border-t border-slate-800/90 pt-4 text-xs">
-                <span className="text-slate-400 truncate pr-3">
+              <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-800/90 pt-4 text-xs">
+                <span className="text-slate-400 truncate pr-2">
                   {flagshipStation?.programmingMode || 'Curated Programming'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => flagshipStation && onSelectStation(flagshipStation.id)}
-                  className="font-semibold text-blue-400 hover:text-blue-300 whitespace-nowrap shrink-0"
-                >
-                  Open Station Console
-                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('watch')}
+                    className="font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap"
+                  >
+                    Watch Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => flagshipStation && onSelectStation(flagshipStation.id)}
+                    className="font-semibold text-blue-400 hover:text-blue-300 whitespace-nowrap"
+                  >
+                    Station Console
+                  </button>
+                </div>
               </div>
             </div>
           </div>

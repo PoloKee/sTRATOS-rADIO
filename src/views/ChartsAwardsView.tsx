@@ -63,7 +63,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
   initialTab = 'charts',
 }) => {
   const { data, apiFetch, playTrack, refreshData, showToast } = useRadio();
-  const { firebaseUser, signInWithGoogle } = useAuth();
+  const { authUser, openAuthModal } = useAuth();
   const { queueFormEmailToPoloEnergy } = useGmail();
 
   const [tab, setTab] = useState<'charts' | 'awards' | 'community' | 'marketplace'>(
@@ -135,9 +135,9 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
   }, [data]);
 
   const handleVote = async (nomineeId: number) => {
-    if (!firebaseUser) {
+    if (!authUser) {
       showToast('Sign in to cast your verified vote in the AI Music Awards.');
-      await signInWithGoogle();
+      openAuthModal();
       return;
     }
     try {
@@ -154,9 +154,9 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
 
   const handlePublishPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) {
+    if (!authUser) {
       showToast('Sign in to publish on the Community & Collaboration Board.');
-      await signInWithGoogle();
+      openAuthModal();
       return;
     }
     setPosting(true);
@@ -180,13 +180,13 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Community Board Post',
         subject: `[Polo Energy Community] ${titleVal}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: authUser?.email || null,
         fields: {
           'Post Type': postType,
           Title: titleVal,
           Genre: genreVal,
           Body: bodyVal,
-          Author: firebaseUser?.displayName || firebaseUser?.email || 'Member',
+          Author: authUser?.displayName || authUser?.email || 'Member',
         },
       });
     } catch (err: unknown) {
@@ -197,7 +197,7 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
   };
 
   const handleLikePost = async (id: number) => {
-    if (!firebaseUser) {
+    if (!authUser) {
       showToast('Sign in to endorse community posts.');
       return;
     }
@@ -211,9 +211,9 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
 
   const handleBookPromotion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) {
+    if (!authUser) {
       showToast('Sign in to book an Artist Promotion campaign.');
-      await signInWithGoogle();
+      openAuthModal();
       return;
     }
     setPromoSubmitting(true);
@@ -237,12 +237,12 @@ export const ChartsAwardsView: React.FC<ChartsAwardsViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Artist Promotion Campaign Booking',
         subject: `[Polo Energy Promotion] ${pkgVal} — ${artistVal}`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: authUser?.email || null,
         fields: {
           'Artist Name': artistVal,
           Package: pkgVal,
           Notes: notesVal || 'None provided',
-          'Account Email': firebaseUser?.email || 'Authenticated Artist',
+          'Account Email': authUser?.email || 'Authenticated Artist',
         },
       });
     } catch (err: unknown) {

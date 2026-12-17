@@ -19,6 +19,7 @@ import {
   tracks,
 } from './schema.ts';
 import { LEGAL_DOCUMENT_SEEDS } from './legalSeeds.ts';
+import { ensureStudioTablesSeeded } from './studioSeeds.ts';
 import { DEFAULT_SITE_CMS_CONFIG } from '../lib/siteCmsDefaults.ts';
 import { sql } from 'drizzle-orm';
 
@@ -1314,10 +1315,12 @@ async function ensureExtendedTablesSeeded() {
         accentColor: '#A855F7',
         placement: 'frontpage_promo',
         displayOrder: 3,
-        isActive: true,
-        createdByEmail: 'POLO1ENERGY@GMAIL.COM',
-      },
-    ]);
+      isActive: true,
+      createdByEmail: 'POLO1ENERGY@GMAIL.COM',
+    },
+  ]);
   }
+
+  await ensureStudioTablesSeeded();
 }
 

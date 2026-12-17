@@ -12,14 +12,34 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
+  passwordHash: text('password_hash'),
   displayName: text('display_name').notNull(),
-  role: text('role').notNull().default('listener'), // listener | artist | producer | moderator | admin
+  role: text('role').notNull().default('listener'), // listener | artist | producer | moderator | admin | super_admin
   avatarUrl: text('avatar_url'),
   bio: text('bio'),
   location: text('location'),
   verified: boolean('verified').notNull().default(false),
   suspended: boolean('suspended').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const artistApplications = pgTable('artist_applications', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull(),
+  stageName: text('stage_name').notNull(),
+  legalName: text('legal_name').notNull(),
+  primaryGenres: text('primary_genres').notNull(),
+  region: text('region').notNull().default('Global'),
+  bio: text('bio').notNull(),
+  aiToolsStack: text('ai_tools_stack').notNull(),
+  portfolioUrl: text('portfolio_url'),
+  socialHandle: text('social_handle'),
+  membershipAgreementSigned: boolean('membership_agreement_signed').notNull().default(true),
+  legalSignature: text('legal_signature').notNull(),
+  status: text('status').notNull().default('pending_review'), // pending_review | approved | rejected
+  reviewerNotes: text('reviewer_notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 export const stations = pgTable('stations', {
@@ -317,9 +337,15 @@ export const broadcastSchedules = pgTable('broadcast_schedules', {
     .notNull(),
   title: text('title').notNull(),
   hostName: text('host_name').notNull(),
-  blockType: text('block_type').notNull().default('ai_rotation'), // ai_rotation | radio_takeover | live_premiere | scheduled_show
+  blockType: text('block_type').notNull().default('ai_rotation'), // ai_rotation | radio_takeover | live_premiere | scheduled_show | live_video | tv_show | countdown | interview | commercial_break | pre_recorded | special_event | overnight_auto
+  mode: text('mode').notNull().default('automated'), // audio_only | live_video | tv_show | faceless | automated
   scheduledStart: text('scheduled_start').notNull(),
   scheduledEnd: text('scheduled_end').notNull(),
+  recurrenceRule: text('recurrence_rule').notNull().default('once'), // once | daily | weekdays | weekly
+  timezone: text('timezone').notNull().default('UTC'),
+  backupProgramTitle: text('backup_program_title'),
+  failoverEnabled: boolean('failover_enabled').notNull().default(true),
+  status: text('status').notNull().default('scheduled'), // scheduled | live | completed | failed_over | cancelled
   trackIds: text('track_ids').notNull().default('[]'),
   policySummary: text('policy_summary'),
   createdByUid: text('created_by_uid'),
@@ -492,6 +518,291 @@ export const promotionalItems = pgTable('promotional_items', {
   displayOrder: integer('display_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
   createdByEmail: text('created_by_email'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// =========================================================================
+// ADVANCED LIVE VIDEO BROADCASTING, TELEVISION & PRODUCTION STUDIO TABLES
+// =========================================================================
+
+export const broadcastRolePermissions = pgTable('broadcast_role_permissions', {
+  id: serial('id').primaryKey(),
+  roleKey: text('role_key').notNull().unique(),
+  label: text('label').notNull(),
+  tier: text('tier').notNull().default('production'),
+  description: text('description').notNull(),
+  capabilitiesJson: text('capabilities_json').notNull().default('[]'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const broadcastScenes = pgTable('broadcast_scenes', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  category: text('category').notNull().default('studio'), // studio | performance | transition | show
+  sceneType: text('scene_type').notNull().default('tv_studio'),
+  description: text('description'),
+  backgroundUrl: text('background_url'),
+  backgroundColor: text('background_color').notNull().default('#090D16'),
+  transitionType: text('transition_type').notNull().default('fade'),
+  transitionDurationMs: integer('transition_duration_ms').notNull().default(450),
+  isPreset: boolean('is_preset').notNull().default(false),
+  layersJson: text('layers_json').notNull().default('[]'),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const segmentTemplates = pgTable('segment_templates', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  templateType: text('template_type').notNull().default('talk_show'),
+  description: text('description'),
+  backgroundColor: text('background_color').notNull().default('#0B1120'),
+  backgroundImageUrl: text('background_image_url'),
+  introAnimation: text('intro_animation').notNull().default('slide_up'),
+  outroAnimation: text('outro_animation').notNull().default('fade_out'),
+  isPreset: boolean('is_preset').notNull().default(false),
+  elementsJson: text('elements_json').notNull().default('[]'),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const countdownShows = pgTable('countdown_shows', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  showType: text('show_type').notNull().default('Top 10 Countdown'),
+  stationId: integer('station_id').references(() => stations.id),
+  hostName: text('host_name').notNull().default('Polo Energy Host'),
+  logoUrl: text('logo_url'),
+  themeMusicUrl: text('theme_music_url'),
+  introAnimation: text('intro_animation').notNull().default('kinetic_gold'),
+  closingCreditsText: text('closing_credits_text'),
+  rankingMode: text('ranking_mode').notNull().default('weighted_hybrid'), // manual | votes | streams | weighted_hybrid
+  voteWeightPercent: integer('vote_weight_percent').notNull().default(50),
+  streamWeightPercent: integer('stream_weight_percent').notNull().default(50),
+  status: text('status').notNull().default('ready'), // draft | ready | on_air | archived
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const countdownEntries = pgTable('countdown_entries', {
+  id: serial('id').primaryKey(),
+  showId: integer('show_id')
+    .references(() => countdownShows.id)
+    .notNull(),
+  position: integer('position').notNull(),
+  prevPosition: integer('prev_position'),
+  weeksOnChart: integer('weeks_on_chart').notNull().default(1),
+  isNewEntry: boolean('is_new_entry').notNull().default(false),
+  trackId: integer('track_id').references(() => tracks.id),
+  artistId: integer('artist_id').references(() => artists.id),
+  artistName: text('artist_name').notNull(),
+  trackTitle: text('track_title').notNull(),
+  artworkUrl: text('artwork_url'),
+  photoUrl: text('photo_url'),
+  videoUrl: text('video_url'),
+  audioPreviewUrl: text('audio_preview_url'),
+  bio: text('bio'),
+  commentaryScript: text('commentary_script'),
+  commercialBreakAfter: boolean('commercial_break_after').notNull().default(false),
+  votesCount: integer('votes_count').notNull().default(0),
+  streamsScore: integer('streams_score').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const studioMediaAssets = pgTable('studio_media_assets', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('music'),
+  tags: text('tags').notNull().default(''),
+  folderName: text('folder_name').notNull().default('General'),
+  fileUrl: text('file_url'),
+  mimeType: text('mime_type'),
+  durationSec: integer('duration_sec').notNull().default(30),
+  isFavorite: boolean('is_favorite').notNull().default(false),
+  usageCount: integer('usage_count').notNull().default(0),
+  rightsApproved: boolean('rights_approved').notNull().default(false),
+  licenseHolder: text('license_holder'),
+  licenseNotes: text('license_notes'),
+  uploadedByUid: text('uploaded_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const showRundowns = pgTable('show_rundowns', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  scheduleId: integer('schedule_id').references(() => broadcastSchedules.id),
+  title: text('title').notNull(),
+  hostName: text('host_name').notNull(),
+  status: text('status').notNull().default('draft'), // draft | active | completed
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const rundownSegments = pgTable('rundown_segments', {
+  id: serial('id').primaryKey(),
+  rundownId: integer('rundown_id')
+    .references(() => showRundowns.id)
+    .notNull(),
+  title: text('title').notNull(),
+  segmentType: text('segment_type').notNull().default('talk'),
+  durationSec: integer('duration_sec').notNull().default(180),
+  teleprompterScript: text('teleprompter_script'),
+  pronunciationNotes: text('pronunciation_notes'),
+  interviewQuestionsJson: text('interview_questions_json').notNull().default('[]'),
+  transitionType: text('transition_type').notNull().default('fade'),
+  countdownShowId: integer('countdown_show_id').references(() => countdownShows.id),
+  sceneId: integer('scene_id').references(() => broadcastScenes.id),
+  segmentTemplateId: integer('segment_template_id').references(() => segmentTemplates.id),
+  sortOrder: integer('sort_order').notNull().default(0),
+  autoAdvance: boolean('auto_advance').notNull().default(false),
+  status: text('status').notNull().default('pending'), // pending | active | completed
+});
+
+export const broadcastSessions = pgTable('broadcast_sessions', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  title: text('title').notNull(),
+  hostUid: text('host_uid'),
+  hostName: text('host_name').notNull(),
+  mode: text('mode').notNull().default('audio_only'), // audio_only | live_video | tv_show | faceless | automated
+  status: text('status').notNull().default('idle'), // idle | preview | live | break | standby | ended
+  activeSceneId: integer('active_scene_id').references(() => broadcastScenes.id),
+  previewSceneId: integer('preview_scene_id').references(() => broadcastScenes.id),
+  activeSegmentTemplateId: integer('active_segment_template_id').references(() => segmentTemplates.id),
+  activeRundownId: integer('active_rundown_id').references(() => showRundowns.id),
+  activeRundownSegmentId: integer('active_rundown_segment_id'),
+  activeCountdownId: integer('active_countdown_id').references(() => countdownShows.id),
+  activeCountdownPosition: integer('active_countdown_position'),
+  cameraEnabled: boolean('camera_enabled').notNull().default(false),
+  micEnabled: boolean('mic_enabled').notNull().default(false),
+  aiAvatarEnabled: boolean('ai_avatar_enabled').notNull().default(false),
+  isRecording: boolean('is_recording').notNull().default(false),
+  videoQuality: text('video_quality').notNull().default('1080p'),
+  peakAudience: integer('peak_audience').notNull().default(0),
+  currentListeners: integer('current_listeners').notNull().default(0),
+  currentViewers: integer('current_viewers').notNull().default(0),
+  startedAt: timestamp('started_at'),
+  endedAt: timestamp('ended_at'),
+  healthJson: text('health_json').notNull().default('{}'),
+  configJson: text('config_json').notNull().default('{}'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const guestInvites = pgTable('guest_invites', {
+  id: serial('id').primaryKey(),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  inviteToken: text('invite_token').notNull().unique(),
+  guestName: text('guest_name').notNull(),
+  guestEmail: text('guest_email'),
+  roleLabel: text('role_label').notNull().default('guest'), // guest | co_host
+  status: text('status').notNull().default('invited'), // invited | waiting_room | approved | on_air | removed | left
+  consentSigned: boolean('consent_signed').notNull().default(false),
+  consentSignedAt: text('consent_signed_at'),
+  micMuted: boolean('mic_muted').notNull().default(false),
+  cameraEnabled: boolean('camera_enabled').notNull().default(true),
+  gainLevel: integer('gain_level').notNull().default(85),
+  onStageOrder: integer('on_stage_order').notNull().default(0),
+  notes: text('notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const broadcastRecordings = pgTable('broadcast_recordings', {
+  id: serial('id').primaryKey(),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  stationId: integer('station_id').references(() => stations.id),
+  title: text('title').notNull(),
+  recordingType: text('recording_type').notNull().default('full_show'), // full_show | audio_only | video | segment | clip
+  mediaUrl: text('media_url'),
+  thumbnailUrl: text('thumbnail_url'),
+  durationSec: integer('duration_sec').notNull().default(0),
+  chaptersJson: text('chapters_json').notNull().default('[]'),
+  captionsText: text('captions_text'),
+  rightsCleared: boolean('rights_cleared').notNull().default(false),
+  isPublishedVod: boolean('is_published_vod').notNull().default(false),
+  approvedByEmail: text('approved_by_email'),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const liveChatMessages = pgTable('live_chat_messages', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  authorUid: text('author_uid'),
+  authorName: text('author_name').notNull(),
+  authorRole: text('author_role').notNull().default('viewer'),
+  message: text('message').notNull(),
+  kind: text('kind').notNull().default('chat'), // chat | reaction | backstage | system
+  moderatedStatus: text('moderated_status').notNull().default('visible'), // visible | hidden | deleted | pinned
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const livePolls = pgTable('live_polls', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  question: text('question').notNull(),
+  optionsJson: text('options_json').notNull().default('[]'),
+  status: text('status').notNull().default('active'), // active | closed
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const livePollVotes = pgTable('live_poll_votes', {
+  id: serial('id').primaryKey(),
+  pollId: integer('poll_id')
+    .references(() => livePolls.id)
+    .notNull(),
+  voterKey: text('voter_key').notNull(),
+  optionId: text('option_id').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const songRequests = pgTable('song_requests', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  requesterName: text('requester_name').notNull(),
+  trackTitle: text('track_title').notNull(),
+  artistName: text('artist_name').notNull(),
+  dedicationNote: text('dedication_note'),
+  status: text('status').notNull().default('pending'), // pending | queued | played | declined
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const viewerSessions = pgTable('viewer_sessions', {
+  id: serial('id').primaryKey(),
+  clientKey: text('client_key').notNull(),
+  stationId: integer('station_id').references(() => stations.id),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  mode: text('mode').notNull().default('listen'), // listen | watch
+  deviceCategory: text('device_category').notNull().default('desktop'), // desktop | mobile | tablet
+  regionLabel: text('region_label').notNull().default('Global'),
+  durationSec: integer('duration_sec').notNull().default(0),
+  bufferingEvents: integer('buffering_events').notNull().default(0),
+  commercialImpressions: integer('commercial_impressions').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  lastHeartbeatAt: timestamp('last_heartbeat_at').defaultNow().notNull(),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+});
+
+export const broadcastIncidents = pgTable('broadcast_incidents', {
+  id: serial('id').primaryKey(),
+  sessionId: integer('session_id').references(() => broadcastSessions.id),
+  incidentType: text('incident_type').notNull(),
+  severity: text('severity').notNull().default('warning'),
+  summary: text('summary').notNull(),
+  autoActionTaken: text('auto_action_taken').notNull(),
+  resolvedAt: timestamp('resolved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const blockedChatUsers = pgTable('blocked_chat_users', {
+  id: serial('id').primaryKey(),
+  stationId: integer('station_id').references(() => stations.id),
+  targetNameOrUid: text('target_name_or_uid').notNull(),
+  reason: text('reason'),
+  blockedByEmail: text('blocked_by_email').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

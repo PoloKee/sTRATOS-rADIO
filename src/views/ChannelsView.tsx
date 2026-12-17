@@ -29,7 +29,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
   initialStationId,
   onNavigate,
 }) => {
-  const { firebaseUser, signInWithGoogle } = useAuth();
+  const { authUser, openAuthModal } = useAuth();
   const { queueFormEmailToPoloEnergy } = useGmail();
   const {
     data,
@@ -155,13 +155,13 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
       await queueFormEmailToPoloEnergy({
         formType: 'Listener Track Review',
         subject: `[Polo Energy Review] ${reviewRating}/5 Stars — "${activeFeatureTrack.title}"`,
-        senderEmail: firebaseUser?.email || null,
+        senderEmail: authUser?.email || null,
         fields: {
           Track: activeFeatureTrack.title,
           Artist: activeFeatureTrack.artistName,
           Rating: `${reviewRating} / 5`,
           Review: reviewText,
-          Reviewer: firebaseUser?.displayName || firebaseUser?.email || 'Authenticated Listener',
+          Reviewer: authUser?.displayName || authUser?.email || 'Authenticated Listener',
         },
       });
     } catch (err: unknown) {
@@ -628,7 +628,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                   )}
                 </div>
 
-                {firebaseUser ? (
+                {authUser ? (
                   <form onSubmit={handlePostReview} className="flex flex-wrap items-center gap-2">
                     <select
                       aria-label="Track rating"
@@ -662,10 +662,10 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => void signInWithGoogle()}
+                    onClick={() => openAuthModal()}
                     className="text-xs font-medium text-blue-400 hover:text-blue-300"
                   >
-                    Sign in with Google to rate and review broadcasting tracks
+                    Sign in to rate and review broadcasting tracks
                   </button>
                 )}
               </div>

@@ -15,6 +15,9 @@ import { PortalsView } from './views/PortalsView';
 import { HelpHubView } from './views/HelpHubView';
 import { AboutRightsView } from './views/AboutRightsView';
 import { AdminDashboardView } from './views/AdminDashboardView';
+import { WatchLiveView } from './views/WatchLiveView';
+import { BroadcastStudioView } from './views/BroadcastStudioView';
+import { GuestGreenRoomView } from './views/GuestGreenRoomView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 const PoloEnergyShell: React.FC = () => {
@@ -27,6 +30,13 @@ const PoloEnergyShell: React.FC = () => {
   const [focusedArtistGenre, setFocusedArtistGenre] = useState<string | null>(null);
   const [focusedProducerId, setFocusedProducerId] = useState<number | null>(null);
   const [assistantOpenSignal, setAssistantOpenSignal] = useState(0);
+  const [guestToken, setGuestToken] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('guestToken');
+    } catch {
+      return null;
+    }
+  });
 
   const navigate = (section: NavSection, nextSubTab?: string) => {
     setActiveSection(section);
@@ -68,6 +78,18 @@ const PoloEnergyShell: React.FC = () => {
   };
 
   const canvasBg = data?.siteConfig?.canvasBgColor || '#06080D';
+
+  if (guestToken) {
+    return (
+      <GuestGreenRoomView
+        guestToken={guestToken}
+        onExitToSite={() => {
+          setGuestToken(null);
+          window.history.replaceState({}, '', window.location.pathname);
+        }}
+      />
+    );
+  }
 
   return (
     <div
@@ -148,6 +170,8 @@ const PoloEnergyShell: React.FC = () => {
               />
             )}
             {activeSection === 'about' && <AboutRightsView onNavigate={navigate} />}
+            {activeSection === 'watch' && <WatchLiveView onNavigate={navigate} />}
+            {activeSection === 'studio' && <BroadcastStudioView onNavigate={navigate} />}
             {activeSection === 'admin' && (
               <AdminDashboardView
                 key={`admin-${subTab ?? 'overview'}`}

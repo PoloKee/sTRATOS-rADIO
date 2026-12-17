@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'crypto';
+import http from 'http';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
+  artistApplications,
   artists,
   assistantConversations,
   assistantKnowledge,
@@ -45,12 +47,21 @@ import { ensureDatabaseSeeded } from './src/db/seed.ts';
 import { DEFAULT_SITE_CMS_CONFIG, mergeSiteCmsConfig, type SiteCmsConfig } from './src/lib/siteCmsDefaults.ts';
 import {
   type AuthRequest,
+  INITIAL_ADMIN_EMAIL,
+  TOP_SUPER_ADMIN_EMAIL,
+  ensureTopAdminArtistProfile,
+  hashPassword,
   isAdminRole,
+  isInitialAdminEmail,
   isSuperAdminRole,
   isTopSuperAdminEmail,
+  issueSessionToken,
   optionalAuth,
   requireAdmin,
   requireAuth,
+  toPublicAuthUser,
+  verifyEnvAdminPasscode,
+  verifyPassword,
 } from './src/middleware/auth.ts';
 import {
   analyzeTrackSubmission,
@@ -59,6 +70,8 @@ import {
   recommendDiscovery,
   runSelfTaughtAssistant,
 } from './src/lib/ollama.ts';
+import { broadcastWsHub } from './src/server/broadcastWs.ts';
+import { registerStudioRoutes } from './src/server/studioRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,6 +196,404 @@ async function logAdminAction(
 // Health check (no DB probe)
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'Polo Energy AI Radio Platform', timestamp: new Date().toISOString() });
+});
+
+// ============================================================
+// CLOUDFLARE-COMPATIBLE AUTHENTICATION & ADMIN BOOTSTRAP API
+// ============================================================
+app.get('/api/auth/status', async (_req, res) => {
+  try {
+    await ensureSeededOnRequest();
+    const adminPasswordRows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          sql`${users.role} IN ('super_admin', 'admin')`,
+          sql`${users.passwordHash} IS NOT NULL`,
+        ),
+      )
+      .limit(1);
+
+    res.json({
+      adminClaimed: adminPasswordRows.length > 0,
+      hasEnvAdminPasscode: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      googleOAuthConfigured: Boolean(process.env.VITE_GOOGLE_OAUTH_CLIENT_ID?.trim()),
+      topAdminEmail: TOP_SUPER_ADMIN_EMAIL,
+    });
+  } catch (error) {
+    console.error('Auth status check error:', error);
+    res.status(500).json({ error: 'Unable to check authentication status.' });
+  }
+});
+
+app.post('/api/auth/claim-admin', async (req, res) => {
+  try {
+    await ensureSeededOnRequest();
+    if (process.env.ADMIN_PASSCODE?.trim()) {
+      return res.status(409).json({
+        error: 'Administrator passcode is managed by server environment configuration. Use Sign In.',
+      });
+    }
+
+    const schema = z.object({
+      email: z.string().email().max(160),
+      password: z.string().min(8).max(128),
+      displayName: z.string().min(2).max(80).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Provide a valid admin email and a password of at least 8 characters.' });
+    }
+
+    const lowerEmail = parsed.data.email.trim().toLowerCase();
+    if (!isTopSuperAdminEmail(lowerEmail) && !isInitialAdminEmail(lowerEmail)) {
+      return res.status(403).json({
+        error: `First-run admin claim is restricted to ${TOP_SUPER_ADMIN_EMAIL} or ${INITIAL_ADMIN_EMAIL}.`,
+      });
+    }
+
+    const passwordHash = hashPassword(parsed.data.password);
+    const assignedRole = isTopSuperAdminEmail(lowerEmail) ? 'super_admin' : 'admin';
+    const safeName =
+      parsed.data.displayName?.trim() ||
+      (isTopSuperAdminEmail(lowerEmail) ? 'Polo Energy' : 'Station Administrator');
+
+    const claimedUser = await db.transaction(async (tx) => {
+      const existingAdmins = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            sql`${users.role} IN ('super_admin', 'admin')`,
+            sql`${users.passwordHash} IS NOT NULL`,
+          ),
+        )
+        .limit(1);
+
+      if (existingAdmins.length > 0) {
+        return null;
+      }
+
+      const existingRow = await tx
+        .select()
+        .from(users)
+        .where(eq(sql`lower(${users.email})`, lowerEmail))
+        .limit(1);
+
+      if (existingRow.length > 0) {
+        const updated = await tx
+          .update(users)
+          .set({
+            passwordHash,
+            displayName: safeName,
+            role: assignedRole,
+            verified: true,
+            suspended: false,
+          })
+          .where(eq(users.id, existingRow[0].id))
+          .returning();
+        return updated[0];
+      }
+
+      const uid = `pe_${crypto.randomBytes(12).toString('hex')}`;
+      const inserted = await tx
+        .insert(users)
+        .values({
+          uid,
+          email: lowerEmail,
+          passwordHash,
+          displayName: safeName,
+          role: assignedRole,
+          verified: true,
+          suspended: false,
+        })
+        .returning();
+      return inserted[0];
+    });
+
+    if (!claimedUser) {
+      return res.status(409).json({
+        error: 'Administrator access has already been claimed. Please sign in with your password.',
+      });
+    }
+
+    const publicUser = toPublicAuthUser(claimedUser);
+    if (isTopSuperAdminEmail(publicUser.email)) {
+      await ensureTopAdminArtistProfile(publicUser);
+    }
+
+    const token = issueSessionToken({
+      uid: publicUser.uid,
+      email: publicUser.email,
+      role: publicUser.role,
+    });
+    res.status(201).json({ token, user: publicUser });
+  } catch (error) {
+    console.error('Claim admin error:', error);
+    res.status(500).json({ error: 'Failed to initialize administrator credentials.' });
+  }
+});
+
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    await ensureSeededOnRequest();
+    const schema = z.object({
+      email: z.string().email().max(160),
+      password: z.string().min(8).max(128),
+      displayName: z.string().min(2).max(80),
+      accountRole: z.enum(['listener', 'artist', 'producer']).default('listener'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Valid email, display name (2+ chars), and password (8+ chars) are required.' });
+    }
+
+    const lowerEmail = parsed.data.email.trim().toLowerCase();
+    if (isTopSuperAdminEmail(lowerEmail) || isInitialAdminEmail(lowerEmail)) {
+      return res.status(403).json({
+        error: 'Privileged administrator emails must claim access or sign in via the Admin flow.',
+      });
+    }
+
+    const existing = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(sql`lower(${users.email})`, lowerEmail))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+    }
+
+    const uid = `pe_${crypto.randomBytes(12).toString('hex')}`;
+    const inserted = await db
+      .insert(users)
+      .values({
+        uid,
+        email: lowerEmail,
+        passwordHash: hashPassword(parsed.data.password),
+        displayName: parsed.data.displayName.trim(),
+        role: parsed.data.accountRole,
+        verified: false,
+        suspended: false,
+      })
+      .returning();
+
+    const publicUser = toPublicAuthUser(inserted[0]);
+    const token = issueSessionToken({
+      uid: publicUser.uid,
+      email: publicUser.email,
+      role: publicUser.role,
+    });
+    res.status(201).json({ token, user: publicUser });
+  } catch (error) {
+    console.error('Register error:', error);
+    res.status(500).json({ error: 'Unable to create account right now.' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    await ensureSeededOnRequest();
+    const schema = z.object({
+      email: z.string().email().max(160),
+      password: z.string().min(1).max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Email and password are required.' });
+    }
+
+    const lowerEmail = parsed.data.email.trim().toLowerCase();
+    const isAdminEmail = isTopSuperAdminEmail(lowerEmail) || isInitialAdminEmail(lowerEmail);
+    const matchesEnvAdminPasscode = isAdminEmail && verifyEnvAdminPasscode(parsed.data.password);
+
+    const rows = await db
+      .select()
+      .from(users)
+      .where(eq(sql`lower(${users.email})`, lowerEmail))
+      .limit(1);
+
+    let accountRow = rows[0];
+
+    if (matchesEnvAdminPasscode) {
+      const targetRole = isTopSuperAdminEmail(lowerEmail) ? 'super_admin' : 'admin';
+      if (!accountRow) {
+        const uid = `pe_${crypto.randomBytes(12).toString('hex')}`;
+        const created = await db
+          .insert(users)
+          .values({
+            uid,
+            email: lowerEmail,
+            displayName: isTopSuperAdminEmail(lowerEmail) ? 'Polo Energy' : 'Station Administrator',
+            role: targetRole,
+            verified: true,
+            suspended: false,
+          })
+          .returning();
+        accountRow = created[0];
+      } else if (accountRow.role !== targetRole || !accountRow.verified || accountRow.suspended) {
+        const updated = await db
+          .update(users)
+          .set({ role: targetRole, verified: true, suspended: false })
+          .where(eq(users.id, accountRow.id))
+          .returning();
+        accountRow = updated[0];
+      }
+    } else {
+      if (!accountRow || !verifyPassword(parsed.data.password, accountRow.passwordHash)) {
+        return res.status(401).json({ error: 'Invalid email or password.' });
+      }
+      if (accountRow.suspended && !isTopSuperAdminEmail(accountRow.email)) {
+        return res.status(403).json({ error: 'This account is currently suspended.' });
+      }
+      if (isTopSuperAdminEmail(accountRow.email) && (accountRow.role !== 'super_admin' || !accountRow.verified)) {
+        const updated = await db
+          .update(users)
+          .set({ role: 'super_admin', verified: true, suspended: false })
+          .where(eq(users.id, accountRow.id))
+          .returning();
+        accountRow = updated[0];
+      }
+    }
+
+    const publicUser = toPublicAuthUser(accountRow);
+    if (isTopSuperAdminEmail(publicUser.email)) {
+      await ensureTopAdminArtistProfile(publicUser);
+    }
+
+    const token = issueSessionToken({
+      uid: publicUser.uid,
+      email: publicUser.email,
+      role: publicUser.role,
+    });
+    res.json({ token, user: publicUser });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Sign-in failed. Please try again.' });
+  }
+});
+
+// ============================================================
+// ARTIST APPLICATION SQL ENDPOINTS (Replaces legacy Firestore)
+// ============================================================
+app.post('/api/artist-applications', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      stageName: z.string().min(2).max(100),
+      legalName: z.string().min(2).max(120),
+      primaryGenres: z.string().min(2).max(200),
+      region: z.string().min(2).max(100).default('Global'),
+      bio: z.string().min(10).max(1500),
+      aiToolsStack: z.string().min(2).max(300),
+      portfolioUrl: z.string().max(300).optional(),
+      socialHandle: z.string().max(120).optional(),
+      membershipAgreementSigned: z.literal(true),
+      legalSignature: z.string().min(2).max(120),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Complete all required artist application fields and sign the agreement.' });
+    }
+    if (parsed.data.portfolioUrl && !isSafeUrl(parsed.data.portfolioUrl)) {
+      return res.status(400).json({ error: 'Portfolio URL must use http:// or https://.' });
+    }
+
+    const inserted = await db
+      .insert(artistApplications)
+      .values({
+        uid: req.dbUser!.uid,
+        stageName: parsed.data.stageName.trim(),
+        legalName: parsed.data.legalName.trim(),
+        primaryGenres: parsed.data.primaryGenres.trim(),
+        region: parsed.data.region.trim(),
+        bio: parsed.data.bio.trim(),
+        aiToolsStack: parsed.data.aiToolsStack.trim(),
+        portfolioUrl: parsed.data.portfolioUrl?.trim() || null,
+        socialHandle: parsed.data.socialHandle?.trim() || null,
+        membershipAgreementSigned: true,
+        legalSignature: parsed.data.legalSignature.trim(),
+        status: 'pending_review',
+      })
+      .returning();
+
+    res.status(201).json({ application: inserted[0] });
+  } catch (error) {
+    console.error('Artist application error:', error);
+    res.status(500).json({ error: 'Failed to submit artist application.' });
+  }
+});
+
+app.get('/api/artist-applications/mine', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(artistApplications)
+      .where(eq(artistApplications.uid, req.dbUser!.uid))
+      .orderBy(desc(artistApplications.createdAt));
+    res.json({ applications: rows });
+  } catch (error) {
+    console.error('Load my artist applications error:', error);
+    res.status(500).json({ error: 'Failed to load artist applications.' });
+  }
+});
+
+app.get('/api/admin/artist-applications', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(artistApplications)
+      .orderBy(desc(artistApplications.createdAt));
+    res.json({ applications: rows });
+  } catch (error) {
+    console.error('Load admin artist applications error:', error);
+    res.status(500).json({ error: 'Failed to load artist applications.' });
+  }
+});
+
+app.patch('/api/admin/artist-applications/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid application ID.' });
+    }
+    const schema = z.object({
+      status: z.enum(['approved', 'rejected']),
+      reviewerNotes: z.string().max(600).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid review payload.' });
+    }
+
+    const updated = await db
+      .update(artistApplications)
+      .set({
+        status: parsed.data.status,
+        reviewerNotes: parsed.data.reviewerNotes?.trim() || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(artistApplications.id, id))
+      .returning();
+
+    if (!updated.length) {
+      return res.status(404).json({ error: 'Application not found.' });
+    }
+
+    await logAdminAction(
+      req.dbUser!,
+      'ARTIST_APPLICATION_REVIEWED',
+      'artist_application',
+      id,
+      `Application for "${updated[0].stageName}" marked ${parsed.data.status}`,
+    );
+
+    res.json({ application: updated[0] });
+  } catch (error) {
+    console.error('Review artist application error:', error);
+    res.status(500).json({ error: 'Failed to update artist application.' });
+  }
 });
 
 // Complete public + contextual bootstrap endpoint
@@ -367,7 +778,7 @@ app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
       .where(eq(users.uid, uid))
       .returning();
 
-    res.json({ user: updated[0] });
+    res.json({ user: toPublicAuthUser(updated[0]) });
   } catch (error) {
     console.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to update profile.' });
@@ -1853,7 +2264,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthReque
         listenerReviews: commentsCountRes[0]?.count ?? 0,
         activePromos: allPromoItems.filter((p) => p.isActive).length,
       },
-      users: allUsers,
+      users: allUsers.map(toPublicAuthUser),
       tracks: allTracks,
       stations: allStations,
       artists: allArtists,
@@ -2152,7 +2563,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
       `Updated ${updated[0].email} -> role=${updated[0].role}, suspended=${updated[0].suspended}`,
     );
 
-    res.json({ user: updated[0] });
+    res.json({ user: toPublicAuthUser(updated[0]) });
   } catch (error) {
     console.error('Admin update user error:', error);
     res.status(500).json({ error: 'Failed to update user permissions.' });
@@ -3104,6 +3515,13 @@ app.patch('/api/admin/awards/:id', requireAuth, requireAdmin, async (req: AuthRe
 });
 
 async function startServer() {
+  registerStudioRoutes(app, {
+    ensureSeededOnRequest,
+    isSafeUrl,
+    saveBase64MediaToUploads,
+    logAdminAction,
+  });
+
   const PORT = Number(process.env.PORT) || 3000;
   const distPath = path.resolve(__dirname, 'dist');
   const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
@@ -3111,10 +3529,13 @@ async function startServer() {
     process.env.NODE_ENV === 'production' ||
     (process.env.NODE_ENV !== 'development' && hasBuiltDist);
 
+  const httpServer = http.createServer(app);
+  broadcastWsHub.attach(httpServer);
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: { server: httpServer } },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -3125,9 +3546,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `Polo Energy AI Radio Platform server running in ${isProduction ? 'production' : 'development'} mode on http://0.0.0.0:${PORT}`,
+      `Polo Energy AI Radio & TV Studio server running in ${isProduction ? 'production' : 'development'} mode on http://0.0.0.0:${PORT}`,
     );
   });
 }

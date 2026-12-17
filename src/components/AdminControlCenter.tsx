@@ -17,8 +17,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useRadio } from '../context/RadioContext';
 import {
+  fetchAllArtistApplications,
   reviewArtistApplication,
-  subscribeToAllArtistApplications,
   type ArtistApplicationRecord,
 } from '../services/artistPortalService';
 import type {
@@ -79,7 +79,7 @@ interface AiScheduleResult {
 }
 
 export const AdminControlCenter: React.FC = () => {
-  const { firebaseUser, authReady } = useAuth();
+  const { authUser, authReady } = useAuth();
   const { apiFetch, refreshData, showToast, playTrack, tuneStation } = useRadio();
   const [adminData, setAdminData] = useState<AdminOverviewData | null>(null);
   const [artistApplications, setArtistApplications] = useState<ArtistApplicationRecord[]>([]);
@@ -130,21 +130,28 @@ export const AdminControlCenter: React.FC = () => {
     void loadOverview();
   }, [loadOverview]);
 
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const unsub = subscribeToAllArtistApplications((rows) => {
+  const loadArtistApplications = useCallback(async () => {
+    if (!authReady || !authUser) return;
+    try {
+      const rows = await fetchAllArtistApplications(apiFetch);
       setArtistApplications(rows);
-    });
-    return () => unsub();
-  }, [authReady, firebaseUser]);
+    } catch {
+      // Non-blocking if user role restricts admin endpoint
+    }
+  }, [apiFetch, authReady, authUser]);
+
+  useEffect(() => {
+    void loadArtistApplications();
+  }, [loadArtistApplications]);
 
   const handleReviewArtistApplication = async (
-    applicationId: string,
+    applicationId: number | string,
     status: 'approved' | 'rejected',
     notes: string,
   ) => {
     try {
-      await reviewArtistApplication(applicationId, status, notes);
+      await reviewArtistApplication(applicationId, status, notes, apiFetch);
+      await loadArtistApplications();
       showToast(`Artist application marked ${status}.`);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to review application.');

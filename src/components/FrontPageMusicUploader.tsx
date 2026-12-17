@@ -40,7 +40,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export const FrontPageMusicUploader: React.FC = () => {
   const { data, apiFetch, refreshData, playTrack, togglePlayPause, currentTrack, isPlaying, showToast } =
     useRadio();
-  const { firebaseUser } = useAuth();
+  const { authUser } = useAuth();
   const { queueFormEmailToPoloEnergy } = useGmail();
 
   const [title, setTitle] = useState('');
@@ -201,7 +201,7 @@ export const FrontPageMusicUploader: React.FC = () => {
           visualType,
           coverImageUrl: finalImage,
           youtubeUrl: visualType === 'youtube' ? youtubeUrl.trim() : null,
-          submittedByEmail: submitterEmail.trim() || firebaseUser?.email || '',
+          submittedByEmail: submitterEmail.trim() || authUser?.email || '',
         }),
       });
 
@@ -214,7 +214,7 @@ export const FrontPageMusicUploader: React.FC = () => {
       await queueFormEmailToPoloEnergy({
         formType: 'Front-Page Music & Visual Upload',
         subject: `[Polo Energy Front-Page Upload] "${res.upload.title}" by ${res.upload.artistName}`,
-        senderEmail: submitterEmail.trim() || firebaseUser?.email || null,
+        senderEmail: submitterEmail.trim() || authUser?.email || null,
         fields: {
           'Track Title': res.upload.title,
           'Artist Name': res.upload.artistName,
@@ -224,7 +224,7 @@ export const FrontPageMusicUploader: React.FC = () => {
           'YouTube Link': res.upload.youtubeUrl || 'None',
           'Audio Stream Hosted At': res.upload.audioUrl || 'Broadcast Synth Fallback / YouTube Audio',
           Description: res.upload.description || 'None provided',
-          'Submitter Email': submitterEmail.trim() || firebaseUser?.email || 'Guest',
+          'Submitter Email': submitterEmail.trim() || authUser?.email || 'Guest',
         },
       });
 
@@ -479,7 +479,7 @@ export const FrontPageMusicUploader: React.FC = () => {
                 type="email"
                 value={submitterEmail}
                 onChange={(e) => setSubmitterEmail(e.target.value)}
-                placeholder={firebaseUser?.email || 'artist@example.com'}
+                placeholder={authUser?.email || 'artist@example.com'}
                 className="console-well w-full rounded-md px-3 py-2 text-xs text-white placeholder:text-slate-500"
               />
             </div>
